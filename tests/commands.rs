@@ -72,7 +72,7 @@ async fn every_token_of_a_holder_is_revoked_and_old_ones_pruned(app: Application
     let ada = User::named("Ada").await?;
     let bob = User::named("Bob").await?;
     let phone = token_for(&ada, &[]).await?;
-    ada.create_token("laptop").abilities([READ_POSTS.name]).await?;
+    ada.create_token("laptop").abilities([READ_POSTS]).await?;
     bob.create_token("phone").expires_in_days(1).await?;
 
     app.command(&format!("api-tokens:revoke-all {}", ada.id))

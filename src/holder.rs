@@ -64,7 +64,7 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// A new token named `name`, such as "iPhone", issued when awaited.
     ///
     /// ```ignore
-    /// let issued = user.create_token("iPhone").abilities(["posts:read"]).expires_in_days(30).await?;
+    /// let issued = user.create_token("iPhone").abilities([READ_POSTS]).expires_in_days(30).await?;
     ///
     /// issued.plain_text_token; // show it once
     /// ```

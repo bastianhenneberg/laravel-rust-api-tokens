@@ -7,14 +7,16 @@ Persönliche API-Tokens für Anwendungen mit [Laravel for Rust](https://laravel.
 Dies ist ein Community-Paket. Es wird nicht von Laravel erstellt, gepflegt oder empfohlen. English: [README.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.md).
 
 ```rust,ignore
-use laravel_rust_api_tokens::{ApiTokenGuard, HasApiTokens, RequireAbilities};
+use laravel_rust_api_tokens::{Ability, ApiTokenGuard, HasApiTokens, RequireAbilities};
 
-let issued = user.create_token("iPhone").abilities(["posts:read"]).await?;
+pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
+
+let issued = user.create_token("iPhone").abilities([READ_POSTS]).await?;
 issued.plain_text_token; // lrt_42_…, nur einmal sichtbar
 
 routing.api(|route| {
     route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
-        route.get("/posts", posts::index).middleware(RequireAbilities::all(["posts:read"]));
+        route.get("/posts", posts::index).middleware(RequireAbilities::all([READ_POSTS]));
     });
 });
 ```
@@ -73,7 +75,7 @@ Application::configure()
 | Option | Standard | Was sie tut |
 | --- | --- | --- |
 | `prefix(..)` | `lrt` | Womit jedes Token beginnt: 1 bis 16 Kleinbuchstaben und Ziffern. Eine spätere Änderung beendet kein Token. |
-| `abilities(..)` | keine | Die Fähigkeiten, die ein Token bekommen kann. Ein Label ist der Text oder ein Schlüssel deiner Übersetzungen. |
+| `abilities(..)` | keine | Die Fähigkeiten, die ein Token bekommen kann, jeder Name einmal. Ein Label ist der Text oder ein Schlüssel deiner Übersetzungen. |
 | `lifetime_in_days(..)` | 90 | Wie lange ein Token gilt, wenn sein Inhaber keine andere Laufzeit wählt. |
 | `max_lifetime_in_days(..)` | 365 | Wie lange ein Token höchstens gilt. |
 | `max_tokens_per_holder(..)` | 20 | Wie viele gültige Tokens ein Inhaber zugleich haben darf. |
@@ -128,8 +130,8 @@ use laravel_rust_api_tokens::{ApiTokenGuard, RequireAbilities};
 
 routing.api(|route| {
     route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
-        route.get("/posts", posts::index).middleware(RequireAbilities::any(["posts:read", "posts:write"]));
-        route.post("/posts", posts::store).middleware(RequireAbilities::all(["posts:write"]));
+        route.get("/posts", posts::index).middleware(RequireAbilities::any([READ_POSTS, WRITE_POSTS]));
+        route.post("/posts", posts::store).middleware(RequireAbilities::all([WRITE_POSTS]));
     });
 });
 
@@ -199,7 +201,7 @@ Ein neues Token wird einmal gezeigt, aus `flash.api_token` (`name`, `plain_text_
 use laravel_rust_api_tokens::CurrentToken;
 
 pub async fn index(user: Authenticated<User>, token: CurrentToken) -> laravel::Result<Json<Vec<Post>>> {
-    if token.can("posts:write") { /* ... */ }
+    if token.can(WRITE_POSTS) { /* ... */ }
     // ...
 }
 
@@ -220,7 +222,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | Ein Token ohne eine Fähigkeit, die die Route braucht | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | Mehr als 30 falsche Tokens in einer Minute von einer Adresse | 429 |
 
-Ein Token bekommt die Fähigkeiten, die sein Inhaber ihm gibt, oder `*` für alle; `*` darf nur geben, wer jede deklarierte Fähigkeit geben darf. Seine Benutzung wird höchstens einmal pro Minute in `last_used_at` vermerkt; ein Token zu lesen kostet so eine Abfrage für das Token, eine für seinen Inhaber und ein Lesen der Fehlversuch-Grenze aus dem Cache.
+Fähigkeiten sind Konstanten, also nennen Routen, Prüfungen und Code, der Tokens ausstellt, sie über ihren Typ: Eine falsch geschriebene Fähigkeit kompiliert nicht, und `Ability::new` lehnt schon beim Bauen einen Namen ab, der nicht aus 1 bis 64 Kleinbuchstaben, Ziffern und `:`, `.`, `_` oder `-` besteht. Was als Text ankommt, aus dem Formular, von einem JSON-Client oder der Konsole, geht über `abilities_named` und muss deklariert sein. Eine Route, die eine Fähigkeit braucht, die der Provider nicht kennt, antwortet mit 500 und nennt sie, statt die Route still für jedes Token zu sperren. Ein Token bekommt die Fähigkeiten, die sein Inhaber ihm gibt, oder mit `every_ability()` alle (gespeichert als `*`); das darf nur geben, wer jede deklarierte Fähigkeit geben darf. Seine Benutzung wird höchstens einmal pro Minute in `last_used_at` vermerkt; ein Token zu lesen kostet so eine Abfrage für das Token, eine für seinen Inhaber und ein Lesen der Fehlversuch-Grenze aus dem Cache.
 
 ## Umzug
 
@@ -273,7 +275,7 @@ pub async fn index(auth: Auth<User>) -> laravel::Result<View> {
 pub async fn store(auth: Auth<User>, input: ValidRequest<NewToken>) -> laravel::Result<View> {
     let me = auth.user().await?.or_abort(401)?;
     let (form, _) = input.into_parts();
-    let issued = me.create_token(form.name).abilities(form.abilities.unwrap_or_default()).await?;
+    let issued = me.create_token(form.name).abilities_named(form.abilities.unwrap_or_default()).await?;
 
     // Das einzige Mal, dass das ganze Token zu sehen ist.
     Ok(view("api_tokens.created", data! { plain_text_token => issued.plain_text_token }))
@@ -295,14 +297,14 @@ Eine Route, die `ApiToken` bindet, nennt ihren Parameter `{api_token}`. `me.revo
 `acting_as` meldet einen Benutzer ohne Token an. Der Guard lässt die Anfrage also durch, aber `CurrentToken` und `RequireAbilities` finden kein Token und antworten mit 401. Teste Token-Routen mit einem echten Token:
 
 ```rust,ignore
-let token = user.create_token("test").abilities(["posts:read"]).await?.plain_text_token;
+let token = user.create_token("test").abilities([READ_POSTS]).await?.plain_text_token;
 
 app.get("/api/posts").token(&token).await.assert_ok();
 ```
 
 ## Übersetzungen
 
-Die Fehler des Pakets sind englische Sätze, die [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) über ihren Text übersetzt. Für `lang/de.json`:
+Die Fehler des Pakets sind englische Sätze, die [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) über ihren Text übersetzt. `MESSAGES` listet jeden davon unter dem Namen seiner Konstante, damit deine Übersetzungen die Liste übernehmen statt einer Kopie und ein Test von dir eine Meldung bemerkt, die ein Update dazubringt. Für `lang/de.json`:
 
 ```json
 {

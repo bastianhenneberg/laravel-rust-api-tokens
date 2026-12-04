@@ -63,7 +63,7 @@ impl HasApiTokens for Acting {
     }
 
     fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
-        ready(Ok(self.may_give(ability.name)))
+        ready(Ok(self.may_give(ability.name())))
     }
 }
 
@@ -98,7 +98,7 @@ async fn signed_in<U: HasApiTokens + Authenticatable>(request: &Request) -> lara
     let mut grantable = Vec::new();
     for ability in settings.abilities.iter() {
         if user.may_grant(ability).await? {
-            grantable.push(ability.name);
+            grantable.push(ability.name());
         }
     }
 

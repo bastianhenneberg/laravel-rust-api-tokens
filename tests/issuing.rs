@@ -7,8 +7,8 @@ use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use laravel_rust_api_tokens::{
-    ABILITY_NOT_GRANTABLE, ApiToken, EVERY_ABILITY, HasApiTokens, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS,
-    UNKNOWN_ABILITY, revoke_all_of,
+    ABILITY_NOT_GRANTABLE, Ability, ApiToken, HasApiTokens, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS, UNKNOWN_ABILITY,
+    revoke_all_of,
 };
 use robot::Robot;
 
@@ -29,7 +29,7 @@ async fn a_token_is_stored_as_a_hash_and_shown_once_with_prefix_and_checksum(app
     app.freeze_second();
     let ada = User::named("Ada").await?;
 
-    let issued = ada.create_token("  iPhone  ").abilities([READ_POSTS.name]).await?;
+    let issued = ada.create_token("  iPhone  ").abilities([READ_POSTS]).await?;
 
     let plain = &issued.plain_text_token;
     assert!(plain.starts_with(&format!("test_{}_", issued.token.id)), "{plain}");
@@ -74,19 +74,26 @@ async fn every_token_expires_at_most_after_the_longest_lifetime(app: Application
 async fn a_token_gets_only_declared_abilities_its_holder_may_give(_app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
 
-    let unknown = ada.create_token("phone").abilities(["posts:delete"]).await;
+    let unknown = ada.create_token("phone").abilities_named(["posts:delete"]).await;
     assert_eq!(refusal(unknown, "abilities").as_deref(), Some(UNKNOWN_ABILITY));
 
-    let not_hers = ada.create_token("phone").abilities([ADMINISTER.name]).await;
+    let undeclared = ada
+        .create_token("phone")
+        .abilities([Ability::new("posts:delete", "Delete posts")])
+        .await;
+    assert_eq!(refusal(undeclared, "abilities").as_deref(), Some(UNKNOWN_ABILITY));
+
+    let not_hers = ada.create_token("phone").abilities([ADMINISTER]).await;
     assert_eq!(refusal(not_hers, "abilities").as_deref(), Some(ABILITY_NOT_GRANTABLE));
 
-    let everything = ada.create_token("phone").abilities([EVERY_ABILITY]).await;
+    let everything = ada.create_token("phone").every_ability().await;
     assert_eq!(refusal(everything, "abilities").as_deref(), Some(ABILITY_NOT_GRANTABLE));
 
     let mut ada = ada;
     update!(ada { is_admin: true }).await?;
     ada.create_token("phone")
-        .abilities([ADMINISTER.name, EVERY_ABILITY])
+        .abilities([ADMINISTER])
+        .abilities_named(["*"])
         .await?;
     assert_eq!(ApiToken::query().count().await?, 1);
 
@@ -99,7 +106,7 @@ async fn abilities_are_kept_once_each_in_order(_app: Application) -> laravel::Re
 
     let issued = ada
         .create_token("phone")
-        .abilities([WRITE_POSTS.name, READ_POSTS.name, WRITE_POSTS.name])
+        .abilities([WRITE_POSTS, READ_POSTS, WRITE_POSTS])
         .await?;
 
     assert_eq!(issued.token.abilities.0, ["posts:read", "posts:write"]);

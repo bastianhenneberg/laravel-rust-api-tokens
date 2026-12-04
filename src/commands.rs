@@ -38,7 +38,7 @@ pub async fn issue(
     console: &mut Console,
 ) -> laravel::Result<()> {
     let holder = holder(kind, holder_id).await?;
-    let mut pending = holder.create_token(name).abilities(abilities);
+    let mut pending = holder.create_token(name).abilities_named(abilities);
     if let Some(days) = days {
         pending = pending.expires_in_days(days);
     }

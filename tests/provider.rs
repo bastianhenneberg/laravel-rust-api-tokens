@@ -3,9 +3,16 @@
 mod common;
 
 use laravel::testing::prelude::*;
+use laravel_rust_api_tokens::{Abilities, Ability};
 
 fn misshapen_prefix() -> Application {
     common::configure(common::provider().prefix("My_App")).create()
+}
+
+fn an_ability_declared_twice() -> Application {
+    let again = Ability::new("posts:read", "Read the posts");
+
+    common::configure(common::provider().abilities(Abilities::new([common::READ_POSTS, again]))).create()
 }
 
 fn lifetime_beyond_the_longest() -> Application {
@@ -15,6 +22,10 @@ fn lifetime_beyond_the_longest() -> Application {
 #[laravel::test(app = misshapen_prefix)]
 #[should_panic(expected = "The token prefix `My_App` must be 1 to 16 lowercase letters and digits.")]
 fn an_application_with_a_misshapen_prefix_doesnt_boot(_app: Application) {}
+
+#[laravel::test(app = an_ability_declared_twice)]
+#[should_panic(expected = "The ability `posts:read` is declared twice.")]
+fn an_application_declaring_an_ability_twice_doesnt_boot(_app: Application) {}
 
 #[laravel::test(app = lifetime_beyond_the_longest)]
 #[should_panic(expected = "A token's lifetime, 400 days, must be at least 1 and at most the longest, 365 days.")]

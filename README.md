@@ -7,14 +7,16 @@ Personal API tokens for [Laravel for Rust](https://laravel.com/rust/docs) applic
 This is a community package. It is not made, maintained or endorsed by Laravel. Deutsch: [README.de.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.de.md).
 
 ```rust,ignore
-use laravel_rust_api_tokens::{ApiTokenGuard, HasApiTokens, RequireAbilities};
+use laravel_rust_api_tokens::{Ability, ApiTokenGuard, HasApiTokens, RequireAbilities};
 
-let issued = user.create_token("iPhone").abilities(["posts:read"]).await?;
+pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
+
+let issued = user.create_token("iPhone").abilities([READ_POSTS]).await?;
 issued.plain_text_token; // lrt_42_…, shown once
 
 routing.api(|route| {
     route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
-        route.get("/posts", posts::index).middleware(RequireAbilities::all(["posts:read"]));
+        route.get("/posts", posts::index).middleware(RequireAbilities::all([READ_POSTS]));
     });
 });
 ```
@@ -73,7 +75,7 @@ Application::configure()
 | Option | Default | What it does |
 | --- | --- | --- |
 | `prefix(..)` | `lrt` | How every token begins: 1 to 16 lowercase letters and digits. Changing it later ends no token. |
-| `abilities(..)` | none | The abilities a token may get. A label is the text or a key of your translations. |
+| `abilities(..)` | none | The abilities a token may get, each name once. A label is the text or a key of your translations. |
 | `lifetime_in_days(..)` | 90 | How long a token works unless its holder picks another lifetime. |
 | `max_lifetime_in_days(..)` | 365 | How long a token may work at most. |
 | `max_tokens_per_holder(..)` | 20 | How many working tokens a holder may have at once. |
@@ -128,8 +130,8 @@ use laravel_rust_api_tokens::{ApiTokenGuard, RequireAbilities};
 
 routing.api(|route| {
     route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
-        route.get("/posts", posts::index).middleware(RequireAbilities::any(["posts:read", "posts:write"]));
-        route.post("/posts", posts::store).middleware(RequireAbilities::all(["posts:write"]));
+        route.get("/posts", posts::index).middleware(RequireAbilities::any([READ_POSTS, WRITE_POSTS]));
+        route.post("/posts", posts::store).middleware(RequireAbilities::all([WRITE_POSTS]));
     });
 });
 
@@ -199,7 +201,7 @@ A new token is shown once, from `flash.api_token` (`name`, `plain_text_token`), 
 use laravel_rust_api_tokens::CurrentToken;
 
 pub async fn index(user: Authenticated<User>, token: CurrentToken) -> laravel::Result<Json<Vec<Post>>> {
-    if token.can("posts:write") { /* ... */ }
+    if token.can(WRITE_POSTS) { /* ... */ }
     // ...
 }
 
@@ -220,7 +222,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | More than 30 failed tokens a minute from one address | 429 |
 
-A token gets the abilities its holder gives it, or `*` for every ability, which only a holder who may give every declared ability may give. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its holder, and one read of the failed-attempts limit from the cache.
+Abilities are constants, so routes, checks and code that issues tokens name them by type: a misspelt ability doesn't compile, and `Ability::new` refuses a name that isn't 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-` while building. What arrives as text, from the form, a JSON client or the console, goes through `abilities_named` and must be declared. A route needing an ability the provider isn't given answers 500 naming it, instead of locking the route for every token. A token gets the abilities its holder gives it, or every ability with `every_ability()` (stored as `*`), which only a holder who may give every declared ability may give. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its holder, and one read of the failed-attempts limit from the cache.
 
 ## Moving over
 
@@ -273,7 +275,7 @@ pub async fn index(auth: Auth<User>) -> laravel::Result<View> {
 pub async fn store(auth: Auth<User>, input: ValidRequest<NewToken>) -> laravel::Result<View> {
     let me = auth.user().await?.or_abort(401)?;
     let (form, _) = input.into_parts();
-    let issued = me.create_token(form.name).abilities(form.abilities.unwrap_or_default()).await?;
+    let issued = me.create_token(form.name).abilities_named(form.abilities.unwrap_or_default()).await?;
 
     // The only time the whole token is shown.
     Ok(view("api_tokens.created", data! { plain_text_token => issued.plain_text_token }))
@@ -295,14 +297,14 @@ A route that binds `ApiToken` names its parameter `{api_token}`. `me.revoke_toke
 `acting_as` signs a user in without a token, so the guard lets the request through, but `CurrentToken` and `RequireAbilities` find no token and answer 401. Test token routes with a real token:
 
 ```rust,ignore
-let token = user.create_token("test").abilities(["posts:read"]).await?.plain_text_token;
+let token = user.create_token("test").abilities([READ_POSTS]).await?.plain_text_token;
 
 app.get("/api/posts").token(&token).await.assert_ok();
 ```
 
 ## Translations
 
-The package's errors are English sentences, which [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) translates by their text. The German ones are in [README.de.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.de.md#übersetzungen).
+The package's errors are English sentences, which [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) translates by their text. `MESSAGES` lists every one of them by the name of its constant, so your translations can take the list instead of a copy, and a test of yours notices a message an update adds. The German ones are in [README.de.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.de.md#übersetzungen).
 
 ## Updating
 

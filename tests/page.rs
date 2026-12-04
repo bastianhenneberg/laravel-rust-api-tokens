@@ -17,7 +17,7 @@ async fn the_page_lists_the_users_tokens_and_what_a_new_one_may_get(app: Applica
     let ada = User::named("Ada").await?;
     let phone = ada
         .create_token("phone")
-        .abilities([READ_POSTS.name])
+        .abilities([READ_POSTS])
         .expires_in_days(1)
         .await?
         .token;
@@ -69,7 +69,7 @@ async fn an_administrator_may_give_every_declared_ability(app: Application) -> l
         .await
         .assert_inertia()
         .has_count("abilities", 3)
-        .equals("abilities.2.name", ADMINISTER.name);
+        .equals("abilities.2.name", ADMINISTER.name());
 
     Ok(())
 }
@@ -82,8 +82,8 @@ async fn a_new_token_is_shown_once_with_a_toast(app: Application) -> laravel::Re
         .acting_as(&ada)
         .form([
             ("name", "Deployment"),
-            ("abilities[]", READ_POSTS.name),
-            ("abilities[]", WRITE_POSTS.name),
+            ("abilities[]", READ_POSTS.name()),
+            ("abilities[]", WRITE_POSTS.name()),
             ("expires_in_days", "7"),
             ("current_password", PASSWORD),
         ])

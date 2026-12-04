@@ -296,7 +296,7 @@ async fn use_is_noted_at_most_once_a_minute(app: Application) -> laravel::Result
 #[laravel::test(app = common::create)]
 async fn the_current_token_is_the_one_the_request_came_with(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
-    let issued = ada.create_token("phone").abilities([READ_POSTS.name]).await?;
+    let issued = ada.create_token("phone").abilities([READ_POSTS]).await?;
     ada.create_token("laptop").await?;
 
     app.get("/api/token")

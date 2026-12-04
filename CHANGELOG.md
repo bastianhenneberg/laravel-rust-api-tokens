@@ -10,11 +10,13 @@ First release. The tokens grew inside laravel-rust-mcp-access and moved into a p
 
 ### Added
 
-- Personal API tokens held by users and other kinds of holder through `HasApiTokens`, keyed by the holder's own id type (`u64` as `laravel new --rust` makes it, or `i64`): `create_token` with abilities and a lifetime, `tokens`, `revoke_tokens`, and `revoke_all_of` for holders being deleted.
+- Personal API tokens held by users and other kinds of holder through `HasApiTokens`, keyed by the holder's own id type (`u64` as `laravel new --rust` makes it, or `i64`): `create_token` with abilities and a lifetime (`abilities` for the application's `Ability` constants, `abilities_named` for names arriving as text, `every_ability()`), `tokens`, `revoke_tokens`, and `revoke_all_of` for holders being deleted.
 - Tokens in the form `<prefix>_<id>_<secret><checksum>` with a prefix of the application's choice and a CRC32 checksum for secret scanners; only a SHA-256 hash of the secret is stored and compared in constant time. `accept_tokens_without_checksum()` lets in tokens without a checksum while an application moves over.
 - Every token expires: 90 days unless chosen otherwise, at most 365, both set on the provider and checked when the application boots. A limit on working tokens per holder.
 - `ApiTokenGuard` for `Authenticate::via`, answering as RFC 6750 asks: `WWW-Authenticate` with the reason, a token in the URL or a second `Authorization` header refused, every rejected token alike, 30 failed tokens a minute per address. `CurrentToken`, `current_token()` and `api_token_id` in the request's context.
+- Abilities as `Ability` constants, checked as the application builds: `ApiToken::can`/`cant` and `RequireAbilities` take them, so a misspelt ability doesn't compile, and `Ability::new` refuses a misshapen name. A name declared twice stops the application when it boots; a route needing an ability the provider isn't given answers 500 naming it.
 - `RequireAbilities` middleware with `all` and `any`, answering 403 with `insufficient_scope`.
+- `MESSAGES`, every message the package answers with by the name of its constant, for the application's translations.
 - Routes for the signed-in user's tokens that answer JSON, and with the `ui` feature an Inertia page, written into the application with `laravel api-tokens:ui` and checked with `assert_ui_current`. Issuing asks for the password, 6 attempts a minute. The wording of the toasts is in `vendor/api-tokens/toasts.ts` of its own, to load with every page.
 - The feature flag `api_tokens` (`management`) for the routes; tokens keep working while it is off.
 - Console commands: `api-tokens:issue`, `api-tokens:list`, `api-tokens:revoke`, `api-tokens:revoke-all` and `api-tokens:prune-expired`.

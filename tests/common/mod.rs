@@ -21,6 +21,8 @@ laravel::db::migrations!(fn migrations = "tests/migrations");
 pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
 pub const WRITE_POSTS: Ability = Ability::new("posts:write", "Write posts");
 pub const ADMINISTER: Ability = Ability::new("admin", "Administer");
+/// An ability the provider isn't given.
+pub const DELETE_POSTS: Ability = Ability::new("posts:delete", "Delete posts");
 
 pub const PASSWORD: &str = "secret";
 
@@ -59,7 +61,7 @@ impl HasApiTokens for User {
     }
 
     fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
-        std::future::ready(Ok(ability.name != ADMINISTER.name || self.is_admin))
+        std::future::ready(Ok(ability.name() != ADMINISTER.name() || self.is_admin))
     }
 }
 
@@ -130,10 +132,13 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
                         route.get("/token", async |token: CurrentToken| Json(token.into_token()));
                         route
                             .get("/posts", async || "posts")
-                            .middleware(RequireAbilities::any([READ_POSTS.name, WRITE_POSTS.name]));
+                            .middleware(RequireAbilities::any([READ_POSTS, WRITE_POSTS]));
                         route
                             .post("/posts", async || "written")
-                            .middleware(RequireAbilities::all([READ_POSTS.name, WRITE_POSTS.name]));
+                            .middleware(RequireAbilities::all([READ_POSTS, WRITE_POSTS]));
+                        route
+                            .delete("/posts", async || "deleted")
+                            .middleware(RequireAbilities::all([DELETE_POSTS]));
                         route.delete("/logout", async |token: CurrentToken| {
                             token.revoke().await?;
                             Ok::<_, laravel::Error>(laravel::http::NoContent)
@@ -170,7 +175,7 @@ pub fn create() -> Application {
 }
 
 /// Issues a token for `user` with these abilities.
-pub async fn token_for(user: &User, abilities: &[&str]) -> laravel::Result<String> {
+pub async fn token_for(user: &User, abilities: &[Ability]) -> laravel::Result<String> {
     Ok(user
         .create_token("test")
         .abilities(abilities.iter().copied())

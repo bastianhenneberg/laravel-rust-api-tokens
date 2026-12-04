@@ -8,11 +8,12 @@ use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::{Validate, invalid};
 
+use crate::ability::EVERY_ABILITY;
 use crate::holder::stored_key;
 use crate::plain::{self, SECRET_LENGTH};
 use crate::settings::Settings;
 use crate::token::hash;
-use crate::{ApiToken, EVERY_ABILITY, HasApiTokens};
+use crate::{Ability, ApiToken, HasApiTokens};
 
 /// The error under `name` when the holder already has as many working tokens as allowed. Translate it by this text.
 pub const TOO_MANY_TOKENS: &str = "There are as many tokens as allowed. Revoke one first.";
@@ -65,13 +66,26 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
         }
     }
 
-    /// What the token may be used for, such as `["posts:read"]`, among the abilities the application declares, or
-    /// [`EVERY_ABILITY`]. Without abilities it opens only routes that ask for none.
-    pub fn abilities(self, abilities: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        Self {
-            abilities: abilities.into_iter().map(Into::into).collect(),
-            ..self
-        }
+    /// What the token may be used for, such as `[READ_POSTS]`, among the abilities the application declares.
+    /// Without abilities it opens only routes that ask for none.
+    pub fn abilities(mut self, abilities: impl IntoIterator<Item = Ability>) -> Self {
+        self.abilities
+            .extend(abilities.into_iter().map(|ability| ability.name().to_owned()));
+        self
+    }
+
+    /// The abilities named in a form, a JSON body or on the console, such as `["posts:read"]`; `*` stands for
+    /// every ability. A name the application doesn't declare fails with [`UNKNOWN_ABILITY`].
+    pub fn abilities_named(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.abilities.extend(names.into_iter().map(Into::into));
+        self
+    }
+
+    /// Every ability, also those the application declares later, such as for a mobile app that does everything its
+    /// user does. Only a holder who may give every declared ability may give it.
+    pub fn every_ability(mut self) -> Self {
+        self.abilities.push(EVERY_ABILITY.to_owned());
+        self
     }
 
     /// How many days the token works, at most as many as the application allows. Without it, as many as the

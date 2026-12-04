@@ -9,7 +9,8 @@ use laravel::time::Timestamp;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use crate::{EVERY_ABILITY, HasApiTokens};
+use crate::ability::EVERY_ABILITY;
+use crate::{Ability, HasApiTokens};
 
 /// A personal API token, acting as its holder within its abilities until it expires or is revoked.
 ///
@@ -27,7 +28,8 @@ pub struct ApiToken {
     pub name: String,
     #[serde(skip)]
     secret_hash: SecretHash,
-    /// What it may be used for, such as `posts:read`; [`EVERY_ABILITY`] for everything.
+    /// The names of what it may be used for, such as `posts:read`, as stored; `*` for everything. Ask
+    /// [`can`](Self::can) rather than reading them.
     pub abilities: Json<Vec<String>>,
     /// When it stops working. Every token has one.
     pub expires_at: Timestamp,
@@ -40,19 +42,25 @@ pub struct ApiToken {
 }
 
 impl ApiToken {
-    /// Whether the token may be used for `ability`.
+    /// Whether the token may be used for `ability`, such as `token.can(WRITE_POSTS)`.
     #[must_use]
-    pub fn can(&self, ability: &str) -> bool {
+    pub fn can(&self, ability: Ability) -> bool {
         self.abilities
             .0
             .iter()
-            .any(|held| held == ability || held == EVERY_ABILITY)
+            .any(|held| held == ability.name() || held == EVERY_ABILITY)
     }
 
     /// Whether the token may not be used for `ability`.
     #[must_use]
-    pub fn cant(&self, ability: &str) -> bool {
+    pub fn cant(&self, ability: Ability) -> bool {
         !self.can(ability)
+    }
+
+    /// Whether the token may do everything, also what the application declares later.
+    #[must_use]
+    pub fn has_every_ability(&self) -> bool {
+        self.abilities.0.iter().any(|held| held == EVERY_ABILITY)
     }
 
     /// Whether its time ran out.

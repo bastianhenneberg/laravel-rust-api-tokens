@@ -43,7 +43,7 @@ async fn a_guest_gets_no_tokens_and_makes_none(app: Application) -> laravel::Res
 async fn the_list_holds_only_the_users_own_tokens_without_their_secrets(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     ada.create_token("first").await?;
-    ada.create_token("second").abilities([READ_POSTS.name]).await?;
+    ada.create_token("second").abilities([READ_POSTS]).await?;
     User::named("Bob").await?.create_token("bob's").await?;
 
     let response = app
@@ -121,7 +121,7 @@ async fn a_wrong_password_or_invalid_input_issues_nothing(app: Application) -> l
         .await
         .assert_unprocessable()
         .assert_invalid(&["abilities"]);
-    post(json!({ "name": "phone", "current_password": PASSWORD, "abilities": [ADMINISTER.name] }))
+    post(json!({ "name": "phone", "current_password": PASSWORD, "abilities": [ADMINISTER.name()] }))
         .await
         .assert_unprocessable()
         .assert_json_path("errors.abilities.0", ABILITY_NOT_GRANTABLE);
@@ -210,7 +210,7 @@ async fn a_user_revokes_all_their_tokens_at_once(app: Application) -> laravel::R
 async fn switched_off_the_routes_are_missing_and_tokens_still_work(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let issued = ada.create_token("phone").await?;
-    let other = token_for(&ada, &[READ_POSTS.name]).await?;
+    let other = token_for(&ada, &[READ_POSTS]).await?;
     feature::deactivate(management).await?;
 
     app.get("/settings/api-tokens")

@@ -94,7 +94,7 @@ async fn page(user: &Acting, tokens: Vec<ApiToken>) -> laravel::Result<Response>
     let abilities: Vec<&crate::Ability> = settings
         .abilities
         .iter()
-        .filter(|ability| user.may_give(ability.name))
+        .filter(|ability| user.may_give(ability.name()))
         .collect();
 
     Ok(inertia::render(
@@ -143,7 +143,7 @@ impl Row {
                 .0
                 .iter()
                 .map(|name| Labelled {
-                    label: declared.find(name).map(|ability| ability.label),
+                    label: declared.find(name).map(crate::Ability::label),
                     name: name.clone(),
                 })
                 .collect(),
@@ -169,7 +169,7 @@ pub async fn store(input: ValidRequest<NewToken>) -> laravel::Result<Response> {
     let user = signed_in(&request).await?;
     let mut pending = user
         .create_token(form.name)
-        .abilities(form.abilities.unwrap_or_default());
+        .abilities_named(form.abilities.unwrap_or_default());
     if let Some(days) = form.expires_in_days {
         pending = pending.expires_in_days(days);
     }

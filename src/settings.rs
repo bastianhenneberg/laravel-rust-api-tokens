@@ -52,6 +52,12 @@ impl Settings {
         if self.max_tokens_per_holder == 0 {
             return Err(laravel::abort_with(500, "A holder must be allowed at least one token."));
         }
+        if let Some(name) = self.abilities.duplicate() {
+            return Err(laravel::abort_with(
+                500,
+                format!("The ability `{name}` is declared twice."),
+            ));
+        }
 
         Ok(())
     }

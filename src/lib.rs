@@ -36,7 +36,7 @@ use laravel::foundation::ServiceProvider;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-pub use ability::{Abilities, Ability, EVERY_ABILITY};
+pub use ability::{Abilities, Ability};
 pub use guard::{
     ApiTokenGuard, Authentication, CurrentToken, MISSING_ABILITY, Rejection, SEVERAL_TOKENS, TOKEN_IN_URL,
     UNAUTHENTICATED, authenticate, current_token,
@@ -51,6 +51,22 @@ pub use switch::management;
 pub use token::ApiToken;
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
+
+/// Every message the package answers with, by the name of its constant.
+///
+/// They are the errors of the guard, the middleware and issuing, as English sentences. An application translates
+/// them by their text, such as by handing this list to its translations, so a new message in an update is never
+/// missed.
+pub const MESSAGES: [(&str, &str); 8] = [
+    ("UNAUTHENTICATED", UNAUTHENTICATED),
+    ("TOKEN_IN_URL", TOKEN_IN_URL),
+    ("SEVERAL_TOKENS", SEVERAL_TOKENS),
+    ("MISSING_ABILITY", MISSING_ABILITY),
+    ("TOO_MANY_TOKENS", TOO_MANY_TOKENS),
+    ("UNKNOWN_ABILITY", UNKNOWN_ABILITY),
+    ("ABILITY_NOT_GRANTABLE", ABILITY_NOT_GRANTABLE),
+    ("LIFETIME_OUT_OF_RANGE", LIFETIME_OUT_OF_RANGE),
+];
 
 use crate::acting::Holders;
 use crate::plain::WithoutChecksum;
