@@ -156,7 +156,7 @@ use laravel::model::Updated;
 })
 ```
 
-Das erfasst `Auth::update_password` und jedes andere Speichern des Passworts. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; lösche sie also mit ihrem Inhaber: `user.revoke_tokens()` oder `User::revoke_tokens_of(USER, &ids)`. Plane `api-tokens:prune-expired` täglich ein, um abgelaufene Tokens wegzuräumen.
+Das erfasst `Auth::update_password` und jedes andere Speichern des Passworts. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; widerrufe sie also dort, wo ein Inhaber gelöscht wird: `user.revoke_tokens()`. Die Tokens eines gelöschten Inhabers öffnen ohnehin nichts, und das Aufräumen entfernt sie nach ihrem Ablauf. Plane `api-tokens:prune-expired` täglich ein, um abgelaufene Tokens wegzuräumen.
 
 ## 6. Einschalten
 

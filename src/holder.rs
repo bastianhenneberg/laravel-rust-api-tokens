@@ -28,8 +28,8 @@ pub const USER: &str = "user";
 /// ```
 ///
 /// Tokens keep their holder's kind and key, not a foreign key, so nothing deletes them along with a holder: revoke
-/// them where holders are deleted, with [`revoke_tokens`](HasApiTokens::revoke_tokens) or
-/// [`revoke_tokens_of`](HasApiTokens::revoke_tokens_of).
+/// them where holders are deleted, with [`revoke_tokens`](HasApiTokens::revoke_tokens). A deleted holder's tokens
+/// already open nothing, and `api-tokens:prune-expired` clears them out once they expire.
 pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// The type of its key: `u64` in an application from `laravel new --rust`, `i64` where the models say so. Tokens
     /// store it as a signed 64-bit `holder_id`; a key that doesn't fit there can't hold a token.
@@ -86,19 +86,6 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
         let (kind, id) = (self.holder_kind(), stored_key(self));
 
         async move { crate::revoke_all_of(kind, &[id?]).await }
-    }
-
-    /// Revokes every token of the holders of `kind` with these keys, such as when they are deleted, without loading
-    /// them. Returns how many there were. A key beyond a signed 64-bit integer holds no token.
-    ///
-    /// ```ignore
-    /// User::revoke_tokens_of(USER, &deleted_ids).await?;
-    /// ```
-    fn revoke_tokens_of(kind: &str, ids: &[Self::Key]) -> impl Future<Output = laravel::Result<u64>> + Send {
-        let kind = kind.to_owned();
-        let ids: Vec<i64> = ids.iter().filter_map(|id| (*id).try_into().ok()).collect();
-
-        async move { crate::revoke_all_of(&kind, &ids).await }
     }
 }
 

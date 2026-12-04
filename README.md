@@ -156,7 +156,7 @@ use laravel::model::Updated;
 })
 ```
 
-This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so delete them with their holder too: `user.revoke_tokens()` or `User::revoke_tokens_of(USER, &ids)`. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired.
+This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so revoke them where a holder is deleted: `user.revoke_tokens()`. A deleted holder's tokens open nothing anyway, and pruning clears them out once they expire. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired.
 
 ## 6. Switch it on
 
