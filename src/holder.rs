@@ -12,14 +12,16 @@ pub const USER: &str = "user";
 ///
 /// ```ignore
 /// impl HasApiTokens for User {
-///     async fn find_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
+///     type Key = u64;
+///
+///     async fn find_token_holder(kind: &str, id: u64) -> laravel::Result<Option<Self>> {
 ///         if kind != laravel_rust_api_tokens::USER {
 ///             return Ok(None);
 ///         }
 ///         User::query().find(id).await
 ///     }
 ///
-///     fn token_holder_id(&self) -> i64 {
+///     fn token_holder_id(&self) -> u64 {
 ///         self.id
 ///     }
 /// }
@@ -29,16 +31,21 @@ pub const USER: &str = "user";
 /// them where holders are deleted, with [`revoke_tokens`](HasApiTokens::revoke_tokens) or
 /// [`revoke_all_of`](crate::revoke_all_of).
 pub trait HasApiTokens: Send + Sync + Sized + 'static {
+    /// The type of its key: `u64` in an application from `laravel new --rust`, `i64` where the models say so. Tokens
+    /// store it as a signed 64-bit `holder_id`; a key that doesn't fit there can't hold a token.
+    type Key: Copy + PartialEq + Send + Sync + TryFrom<i64> + TryInto<i64>;
+
     /// The holder stored as `kind` under `id`, if there still is one. `None` for a kind that isn't this type's.
-    fn find_token_holder(kind: &str, id: i64) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
+    fn find_token_holder(kind: &str, id: Self::Key) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
 
     /// What kind of holder this is, stored with its tokens: [`USER`] unless the application has more than one kind.
+    /// At most 32 characters, the length of the column.
     fn holder_kind(&self) -> &'static str {
         USER
     }
 
     /// Its key among holders of its kind, such as `users.id`.
-    fn token_holder_id(&self) -> i64;
+    fn token_holder_id(&self) -> Self::Key;
 
     /// Whether the holder's tokens work right now, such as while the account is active. Asked on every request, so
     /// they stop working the moment it no longer holds. Yes unless the application says otherwise.
@@ -67,14 +74,24 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
 
     /// The holder's tokens, newest first, expired ones too.
     fn tokens(&self) -> impl Future<Output = laravel::Result<Vec<ApiToken>>> + Send {
-        ApiToken::held_by(self.holder_kind(), self.token_holder_id())
+        let (kind, id) = (self.holder_kind(), stored_key(self));
+
+        async move { ApiToken::held_by(kind, id?).await }
     }
 
     /// Revokes every token of the holder, such as when their password changes or they sign in on a new device.
     /// Returns how many there were.
     fn revoke_tokens(&self) -> impl Future<Output = laravel::Result<u64>> + Send {
-        let (kind, id) = (self.holder_kind(), self.token_holder_id());
+        let (kind, id) = (self.holder_kind(), stored_key(self));
 
-        async move { crate::revoke_all_of(kind, &[id]).await }
+        async move { crate::revoke_all_of(kind, &[id?]).await }
     }
+}
+
+/// The holder's key as tokens store it.
+pub(crate) fn stored_key(holder: &impl HasApiTokens) -> laravel::Result<i64> {
+    holder
+        .token_holder_id()
+        .try_into()
+        .map_err(|_too_large| laravel::abort_with(500, "A token holder's key must fit a signed 64-bit integer."))
 }

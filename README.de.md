@@ -97,18 +97,22 @@ Implementiere `HasApiTokens` für dein Benutzer-Model:
 use laravel_rust_api_tokens::{HasApiTokens, USER};
 
 impl HasApiTokens for User {
-    async fn find_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
+    type Key = u64;
+
+    async fn find_token_holder(kind: &str, id: u64) -> laravel::Result<Option<Self>> {
         if kind != USER {
             return Ok(None);
         }
         User::query().find(id).await
     }
 
-    fn token_holder_id(&self) -> i64 {
+    fn token_holder_id(&self) -> u64 {
         self.id
     }
 }
 ```
+
+`Key` ist der Typ der Benutzer-Id: `u64` in einer Anwendung aus `laravel new --rust`, `i64`, wo deine Models ihn nutzen. Tokens speichern ihn als vorzeichenbehaftete 64-Bit-Zahl `holder_id`, darum kann eine Id über `i64::MAX` kein Token haben.
 
 Zwei weitere Antworten gibst du, beide ja, solange du nichts anderes sagst: `may_use_tokens`, bei jeder Anfrage gefragt, damit die Tokens eines gesperrten Kontos sofort aufhören; und `may_grant`, ob der Benutzer einem Token eine Fähigkeit geben darf, etwa wenn er die Berechtigung hat, für die sie steht. Ein Token handelt immer als sein Inhaber, mit dessen eigenen Rechten.
 
@@ -200,7 +204,7 @@ pub async fn index(user: Authenticated<User>, token: CurrentToken) -> laravel::R
 }
 
 pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
-    token.0.revoke().await?;
+    token.revoke().await?;
 
     Ok(NoContent)
 }
@@ -212,11 +216,11 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | --- | --- |
 | Kein Token | 401, `WWW-Authenticate: Bearer` |
 | Ein Token, das falsch geformt, unbekannt, falsch, abgelaufen oder widerrufen ist, oder dessen Inhaber fehlt oder keine Tokens benutzen darf | 401, `WWW-Authenticate: Bearer error="invalid_token"` |
-| Ein Token in der URL (`?access_token=`) | 400, `WWW-Authenticate: Bearer error="invalid_request"` |
+| Ein Token in der URL (`?access_token=`) oder mehr als ein `Authorization`-Header | 400, `WWW-Authenticate: Bearer error="invalid_request"` |
 | Ein Token ohne eine Fähigkeit, die die Route braucht | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | Mehr als 30 falsche Tokens in einer Minute von einer Adresse | 429 |
 
-Ein Token bekommt die Fähigkeiten, die sein Inhaber ihm gibt, oder `*` für alle; `*` darf nur geben, wer jede deklarierte Fähigkeit geben darf. Seine Benutzung wird höchstens einmal pro Minute in `last_used_at` vermerkt; ein Token zu lesen kostet so eine Abfrage für das Token und eine für seinen Inhaber.
+Ein Token bekommt die Fähigkeiten, die sein Inhaber ihm gibt, oder `*` für alle; `*` darf nur geben, wer jede deklarierte Fähigkeit geben darf. Seine Benutzung wird höchstens einmal pro Minute in `last_used_at` vermerkt; ein Token zu lesen kostet so eine Abfrage für das Token, eine für seinen Inhaber und ein Lesen der Fehlversuch-Grenze aus dem Cache.
 
 ## Umzug
 
@@ -248,7 +252,43 @@ Die Konsole handelt als Betreiber, der jede deklarierte Fähigkeit geben darf, e
 
 ## Ohne Inertia
 
-Lass das Feature `ui` aus: Dieselben Routen antworten einem eigenen Client mit JSON (siehe [Die Routen](#die-routen)), und `create_token`, `tokens` und `revoke` bedienen eigene Seiten.
+Lass das Feature `ui` aus: Dieselben Routen antworten einem eigenen Client mit JSON (siehe [Die Routen](#die-routen)), und die Rust-Funktionen bedienen eigene Seiten. Drei Handler mit schlichten HTML-Views, `resources/views/api_tokens/index.html` und `created.html`:
+
+```rust,ignore
+use laravel::auth::Auth;
+use laravel::prelude::*;
+use laravel::validation::ValidRequest;
+use laravel::view::{View, data, view};
+use laravel_rust_api_tokens::tokens::NewToken;
+use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
+
+pub async fn index(auth: Auth<User>) -> laravel::Result<View> {
+    let me = auth.user().await?.or_abort(401)?;
+    let tokens = me.tokens().await?;
+
+    Ok(view("api_tokens.index", data! { tokens }))
+}
+
+// `NewToken` verlangt das Passwort des Benutzers, wie die Route des Pakets.
+pub async fn store(auth: Auth<User>, input: ValidRequest<NewToken>) -> laravel::Result<View> {
+    let me = auth.user().await?.or_abort(401)?;
+    let (form, _) = input.into_parts();
+    let issued = me.create_token(form.name).abilities(form.abilities.unwrap_or_default()).await?;
+
+    // Das einzige Mal, dass das ganze Token zu sehen ist.
+    Ok(view("api_tokens.created", data! { plain_text_token => issued.plain_text_token }))
+}
+
+pub async fn destroy(auth: Auth<User>, api_token: ApiToken) -> laravel::Result<Redirect> {
+    let me = auth.user().await?.or_abort(401)?;
+    laravel::abort_unless(api_token.is_held_by(&me), 404)?;
+    api_token.revoke().await?;
+
+    Ok(Redirect::to("/settings/api-tokens"))
+}
+```
+
+Eine Route, die `ApiToken` bindet, nennt ihren Parameter `{api_token}`. `me.revoke_tokens()` widerruft alle auf einmal.
 
 ## Testen
 
@@ -268,6 +308,7 @@ Die Fehler des Pakets sind englische Sätze, die [laravel-rust-localization](htt
 {
     "Unauthenticated.": "Nicht angemeldet.",
     "Send the token in the Authorization header, not in the URL.": "Schicke das Token im Authorization-Header, nicht in der URL.",
+    "Send one Authorization header.": "Schicke genau einen Authorization-Header.",
     "The token may not do this.": "Das Token darf das nicht.",
     "There are as many tokens as allowed. Revoke one first.": "Es gibt schon so viele Tokens wie erlaubt. Widerrufe zuerst eines.",
     "This ability doesn't exist.": "Diese Fähigkeit gibt es nicht.",

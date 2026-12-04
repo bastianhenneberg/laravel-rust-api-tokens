@@ -48,6 +48,8 @@ impl Acting {
 }
 
 impl HasApiTokens for Acting {
+    type Key = i64;
+
     fn find_token_holder(_kind: &str, _id: i64) -> impl Future<Output = laravel::Result<Option<Self>>> + Send {
         ready(Ok(None))
     }
@@ -102,15 +104,19 @@ async fn signed_in<U: HasApiTokens + Authenticatable>(request: &Request) -> lara
 
     Ok(Some(Acting {
         kind: user.holder_kind(),
-        id: user.token_holder_id(),
+        id: crate::holder::stored_key(&user)?,
         grantable: Grantable::Only(grantable),
     }))
 }
 
 /// The kind of the holder stored as `kind` under `id`, when there is one.
 async fn existing<U: HasApiTokens>(kind: String, id: i64) -> laravel::Result<Option<&'static str>> {
-    Ok(U::find_token_holder(&kind, id)
+    let Ok(key) = U::Key::try_from(id) else {
+        return Ok(None);
+    };
+
+    Ok(U::find_token_holder(&kind, key)
         .await?
-        .filter(|holder| holder.holder_kind() == kind && holder.token_holder_id() == id)
+        .filter(|holder| holder.holder_kind() == kind && holder.token_holder_id() == key)
         .map(|holder| holder.holder_kind()))
 }

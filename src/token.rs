@@ -26,7 +26,7 @@ pub struct ApiToken {
     /// What its holder calls it, such as "iPhone".
     pub name: String,
     #[serde(skip)]
-    secret_hash: String,
+    secret_hash: SecretHash,
     /// What it may be used for, such as `posts:read`; [`EVERY_ABILITY`] for everything.
     pub abilities: Json<Vec<String>>,
     /// When it stops working. Every token has one.
@@ -63,8 +63,9 @@ impl ApiToken {
 
     /// Whether `holder` holds it.
     #[must_use]
-    pub fn is_held_by(&self, holder: &impl HasApiTokens) -> bool {
-        self.holder_type == holder.holder_kind() && self.holder_id == holder.token_holder_id()
+    pub fn is_held_by<H: HasApiTokens>(&self, holder: &H) -> bool {
+        self.holder_type == holder.holder_kind()
+            && H::Key::try_from(self.holder_id).is_ok_and(|key| key == holder.token_holder_id())
     }
 
     /// Revokes the token: it stops working at once, and its row is gone.
@@ -93,7 +94,7 @@ impl ApiToken {
 
     /// Whether `secret` is this token's. How long the answer takes doesn't tell how much of a guess was right.
     pub(crate) fn has_secret(&self, secret: &str) -> bool {
-        self.secret_hash.as_bytes().ct_eq(hash(secret).as_bytes()).into()
+        self.secret_hash.0.as_bytes().ct_eq(hash(secret).0.as_bytes()).into()
     }
 
     /// Notes that a client used the token, at most once a minute, so that reading doesn't write on every request.
@@ -116,14 +117,27 @@ impl ApiToken {
     }
 }
 
+/// The stored SHA-256 of a token's secret. Its debug output is `SecretHash([redacted])`, so a token in a log line
+/// shows no hash, as the framework's `PasswordHash` and `RememberToken` do.
+#[derive(Clone, PartialEq, Eq, Newtype)]
+pub struct SecretHash(String);
+
+impl std::fmt::Debug for SecretHash {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretHash([redacted])")
+    }
+}
+
 /// How a secret is stored: SHA-256, in lowercase hex.
-pub(crate) fn hash(secret: &str) -> String {
-    Sha256::digest(secret.as_bytes())
-        .iter()
-        .fold(String::with_capacity(64), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        })
+pub(crate) fn hash(secret: &str) -> SecretHash {
+    SecretHash(
+        Sha256::digest(secret.as_bytes())
+            .iter()
+            .fold(String::with_capacity(64), |mut hex, byte| {
+                let _ = write!(hex, "{byte:02x}");
+                hex
+            }),
+    )
 }
 
 #[cfg(test)]
@@ -133,8 +147,9 @@ mod tests {
     #[test]
     fn secrets_are_stored_as_sha256_in_hex() {
         assert_eq!(
-            hash("abc"),
+            hash("abc").0,
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+        assert_eq!(format!("{:?}", hash("abc")), "SecretHash([redacted])");
     }
 }

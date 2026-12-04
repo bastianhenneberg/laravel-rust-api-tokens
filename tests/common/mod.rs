@@ -41,6 +41,8 @@ pub struct User {
 }
 
 impl HasApiTokens for User {
+    type Key = i64;
+
     async fn find_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
         if kind != USER {
             return Ok(None);
@@ -125,7 +127,7 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
                     .middleware(Authenticate::via::<ApiTokenGuard<User>>())
                     .group(|route| {
                         route.get("/me", async |user: Authenticated<User>| Json(user.0));
-                        route.get("/token", async |token: CurrentToken| Json(token.0));
+                        route.get("/token", async |token: CurrentToken| Json(token.into_token()));
                         route
                             .get("/posts", async || "posts")
                             .middleware(RequireAbilities::any([READ_POSTS.name, WRITE_POSTS.name]));
@@ -133,7 +135,7 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
                             .post("/posts", async || "written")
                             .middleware(RequireAbilities::all([READ_POSTS.name, WRITE_POSTS.name]));
                         route.delete("/logout", async |token: CurrentToken| {
-                            token.0.revoke().await?;
+                            token.revoke().await?;
                             Ok::<_, laravel::Error>(laravel::http::NoContent)
                         });
                     });

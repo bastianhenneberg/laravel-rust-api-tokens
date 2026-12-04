@@ -128,6 +128,20 @@ describe.each(['de', 'en'])('API tokens (%s)', (locale) => {
         expect(screen.queryByText(plain)).toBeNull();
     });
 
+    it('copies a new token and says so, and stays as it was when the browser refuses', async () => {
+        const plain = 'lrt_8_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ';
+        const user = renderPage(props, { api_token: { name: 'Laptop', plain_text_token: plain } });
+        const write = vi.spyOn(navigator.clipboard, 'writeText');
+
+        write.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+        await user.click(screen.getByRole('button', { name: t('copy') }));
+        expect(screen.getByRole('button', { name: t('copy') })).toBeTruthy();
+
+        await user.click(screen.getByRole('button', { name: t('copy') }));
+        expect(write).toHaveBeenLastCalledWith(plain);
+        expect(await screen.findByRole('button', { name: t('copied') })).toBeTruthy();
+    });
+
     it('revokes a token only once confirmed', async () => {
         const user = renderPage();
 

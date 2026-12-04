@@ -4,16 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## 0.1.0 – 2026-12-04
+## 0.1.0 – 2026-12-05
 
 First release. The tokens grew inside laravel-rust-mcp-access and moved into a package of their own, for any API.
 
 ### Added
 
-- Personal API tokens held by users and other kinds of holder through `HasApiTokens`: `create_token` with abilities and a lifetime, `tokens`, `revoke_tokens`, and `revoke_all_of` for holders being deleted.
+- Personal API tokens held by users and other kinds of holder through `HasApiTokens`, keyed by the holder's own id type (`u64` as `laravel new --rust` makes it, or `i64`): `create_token` with abilities and a lifetime, `tokens`, `revoke_tokens`, and `revoke_all_of` for holders being deleted.
 - Tokens in the form `<prefix>_<id>_<secret><checksum>` with a prefix of the application's choice and a CRC32 checksum for secret scanners; only a SHA-256 hash of the secret is stored and compared in constant time. `accept_tokens_without_checksum()` lets in tokens without a checksum while an application moves over.
 - Every token expires: 90 days unless chosen otherwise, at most 365, both set on the provider and checked when the application boots. A limit on working tokens per holder.
-- `ApiTokenGuard` for `Authenticate::via`, answering as RFC 6750 asks: `WWW-Authenticate` with the reason, a token in the URL refused, every rejected token alike, 30 failed tokens a minute per address. `CurrentToken`, `current_token()` and `api_token_id` in the request's context.
+- `ApiTokenGuard` for `Authenticate::via`, answering as RFC 6750 asks: `WWW-Authenticate` with the reason, a token in the URL or a second `Authorization` header refused, every rejected token alike, 30 failed tokens a minute per address. `CurrentToken`, `current_token()` and `api_token_id` in the request's context.
 - `RequireAbilities` middleware with `all` and `any`, answering 403 with `insufficient_scope`.
 - Routes for the signed-in user's tokens that answer JSON, and with the `ui` feature an Inertia page, written into the application with `laravel api-tokens:ui` and checked with `assert_ui_current`. Issuing asks for the password, 6 attempts a minute. The wording of the toasts is in `vendor/api-tokens/toasts.ts` of its own, to load with every page.
 - The feature flag `api_tokens` (`management`) for the routes; tokens keep working while it is off.

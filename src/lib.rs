@@ -38,8 +38,8 @@ use laravel::prelude::*;
 
 pub use ability::{Abilities, Ability, EVERY_ABILITY};
 pub use guard::{
-    ApiTokenGuard, Authentication, CurrentToken, MISSING_ABILITY, Rejection, TOKEN_IN_URL, UNAUTHENTICATED,
-    authenticate, current_token,
+    ApiTokenGuard, Authentication, CurrentToken, MISSING_ABILITY, Rejection, SEVERAL_TOKENS, TOKEN_IN_URL,
+    UNAUTHENTICATED, authenticate, current_token,
 };
 pub use holder::{HasApiTokens, USER};
 pub use issue::{
@@ -170,19 +170,20 @@ pub fn routes(route: &mut Router) {
 }
 
 /// Revokes every token of the holders of `kind` with these keys, such as when they are deleted. Returns how many
-/// there were.
+/// there were. A key beyond a signed 64-bit integer holds no token.
 ///
 /// # Errors
 ///
 /// When the tokens can't be deleted.
-pub async fn revoke_all_of(kind: &str, ids: &[i64]) -> laravel::Result<u64> {
+pub async fn revoke_all_of<K: Copy + TryInto<i64>>(kind: &str, ids: &[K]) -> laravel::Result<u64> {
+    let ids: Vec<i64> = ids.iter().filter_map(|id| (*id).try_into().ok()).collect();
     if ids.is_empty() {
         return Ok(0);
     }
 
     ApiToken::query()
         .filter(ApiToken::holder_type.eq(kind))
-        .filter(ApiToken::holder_id.is_in(ids.to_vec()))
+        .filter(ApiToken::holder_id.is_in(ids))
         .delete()
         .await
 }

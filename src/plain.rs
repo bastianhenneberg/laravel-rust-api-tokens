@@ -43,7 +43,10 @@ pub(crate) fn parse(plain: &str, without_checksum: WithoutChecksum) -> Option<Pr
     if !is_prefix(prefix) || !is_digits(id) || !tail.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
         return None;
     }
-    let id = id.parse::<i64>().ok().filter(|id| *id > 0)?;
+    if id.starts_with('0') {
+        return None;
+    }
+    let id = id.parse::<i64>().ok()?;
 
     let secret = match tail.len() {
         length if length == SECRET_LENGTH + CHECKSUM_LENGTH => {
@@ -121,6 +124,16 @@ mod tests {
 
         assert_eq!(parse(&changed, WithoutChecksum::Refused), None);
         assert_eq!(parse(&other_id, WithoutChecksum::Refused), None);
+    }
+
+    #[test]
+    fn a_token_has_one_spelling_of_its_id() {
+        for id in ["042", "0"] {
+            let body = format!("cm_{id}_{SECRET}");
+            let plain = format!("{body}{}", checksum(&body));
+
+            assert_eq!(parse(&plain, WithoutChecksum::Refused), None, "{plain}");
+        }
     }
 
     #[test]

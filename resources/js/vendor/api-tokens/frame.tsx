@@ -172,7 +172,12 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         <Button
             type="button"
             variant="outline"
-            onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
+            onClick={() =>
+                void navigator.clipboard.writeText(text).then(
+                    () => setCopied(true),
+                    () => setCopied(false),
+                )
+            }
             onBlur={() => setCopied(false)}
         >
             {copied ? t('api-tokens.copied') : label}

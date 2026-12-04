@@ -6,7 +6,7 @@ use common::{READ_POSTS, User, token_for};
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel_rust_api_tokens::{ApiToken, HasApiTokens, TOKEN_IN_URL, UNAUTHENTICATED};
+use laravel_rust_api_tokens::{ApiToken, HasApiTokens, Rejection, TOKEN_IN_URL, UNAUTHENTICATED, authenticate};
 use robot::Robot;
 use serde_json::json;
 
@@ -158,7 +158,7 @@ async fn a_token_whose_holder_is_gone_or_barred_is_rejected(app: Application) ->
 #[laravel::test(app = common::create)]
 async fn a_token_of_another_kind_of_holder_with_the_same_id_is_rejected(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
-    let robots = Robot(ada.id).create_token("robot").await?.plain_text_token;
+    let robots = Robot::numbered(ada.id).create_token("robot").await?.plain_text_token;
 
     assert_invalid_token(&invalid(&app, &robots).await);
 
@@ -317,6 +317,11 @@ async fn the_secret_hash_never_leaves_the_server(app: Application) -> laravel::R
 
     response.assert_ok();
     assert!(response.json().get("secret_hash").is_none());
+    // Nor does a log line that prints the token...
+    let stored = ApiToken::query()
+        .find_or_fail(response.json()["id"].as_i64().unwrap_or_default())
+        .await?;
+    assert!(format!("{stored:?}").contains("secret_hash: SecretHash([redacted])"));
 
     Ok(())
 }
@@ -366,6 +371,26 @@ async fn a_new_password_revokes_every_token_through_the_applications_listener(ap
     assert_invalid_token(&invalid(&app, &adas).await);
     assert!(ada.tokens().await?.is_empty());
     assert_eq!(bob.tokens().await?.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_request_with_two_authorization_headers_is_refused(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let token = token_for(&ada, &[]).await?;
+
+    // A proxy in front may read the other one: neither order lets the request in...
+    for [first, second] in [[token.as_str(), "test_1_wrong"], ["test_1_wrong", token.as_str()]] {
+        let request = laravel::axum::http::Request::get("/api/me")
+            .header("authorization", format!("Bearer {first}"))
+            .header("authorization", format!("Bearer {second}"))
+            .body(laravel::axum::body::Body::empty())
+            .map_err(|error| laravel::abort_with(500, error.to_string()))?;
+        let rejection = authenticate::<User>(&Request::from_http(request)).await?.err();
+
+        assert_eq!(rejection, Some(Rejection::SeveralHeaders));
+    }
 
     Ok(())
 }

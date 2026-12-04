@@ -8,6 +8,7 @@ use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::{Validate, invalid};
 
+use crate::holder::stored_key;
 use crate::plain::{self, SECRET_LENGTH};
 use crate::settings::Settings;
 use crate::token::hash;
@@ -112,10 +113,11 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
             invalid!(expires_in_days => LIFETIME_OUT_OF_RANGE);
         }
 
+        let holder_id = stored_key(self.holder)?;
         let now = laravel::now();
         let working = ApiToken::query()
             .filter(ApiToken::holder_type.eq(self.holder.holder_kind()))
-            .filter(ApiToken::holder_id.eq(self.holder.token_holder_id()))
+            .filter(ApiToken::holder_id.eq(holder_id))
             .filter(ApiToken::expires_at.gt(now.timestamp()))
             .count()
             .await?;
@@ -126,7 +128,7 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
         let secret = laravel::str::random(SECRET_LENGTH);
         let token = create!(ApiToken {
             holder_type: self.holder.holder_kind(),
-            holder_id: self.holder.token_holder_id(),
+            holder_id,
             name,
             secret_hash: hash(&secret),
             abilities: Json(abilities),
@@ -163,6 +165,7 @@ impl<'a, H: HasApiTokens> IntoFuture for PendingToken<'a, H> {
 }
 
 /// A token just issued, with the one copy of the whole token there will ever be.
+#[non_exhaustive]
 pub struct NewAccessToken {
     /// The token as stored.
     pub token: ApiToken,

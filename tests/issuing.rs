@@ -142,17 +142,34 @@ async fn a_holder_has_only_so_many_working_tokens(app: Application) -> laravel::
 #[laravel::test(app = common::create)]
 async fn tokens_belong_to_a_kind_of_holder(_app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
-    let robot = Robot(ada.id);
+    let robot = Robot::numbered(ada.id);
     ada.create_token("ada's").await?;
     robot.create_token("robot's").await?;
 
     assert_eq!(ada.tokens().await?.len(), 1);
     assert_eq!(robot.tokens().await?[0].holder_type, "robot");
 
-    assert_eq!(revoke_all_of("robot", &[ada.id]).await?, 1);
-    assert_eq!(revoke_all_of("robot", &[]).await?, 0);
+    assert_eq!(revoke_all_of("robot", &[u64::MAX]).await?, 0);
+    assert_eq!(revoke_all_of::<i64>("robot", &[]).await?, 0);
+    assert_eq!(revoke_all_of("robot", &[robot.0]).await?, 1);
     assert!(robot.tokens().await?.is_empty());
     assert_eq!(ada.tokens().await?.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_holder_whose_key_doesnt_fit_a_signed_64_bit_integer_gets_no_token(_app: Application) -> laravel::Result<()> {
+    let beyond = Robot(u64::MAX);
+
+    let refused = beyond
+        .create_token("robot's")
+        .await
+        .expect_err("a token for a key beyond i64");
+    assert!(refused.to_string().contains("signed 64-bit integer"), "{refused}");
+    let listed = beyond.tokens().await.expect_err("tokens of a key beyond i64");
+    assert!(listed.to_string().contains("signed 64-bit integer"), "{listed}");
+    assert_eq!(ApiToken::query().count().await?, 0);
 
     Ok(())
 }

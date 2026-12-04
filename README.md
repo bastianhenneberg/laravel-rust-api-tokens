@@ -97,18 +97,22 @@ Implement `HasApiTokens` for your user model:
 use laravel_rust_api_tokens::{HasApiTokens, USER};
 
 impl HasApiTokens for User {
-    async fn find_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
+    type Key = u64;
+
+    async fn find_token_holder(kind: &str, id: u64) -> laravel::Result<Option<Self>> {
         if kind != USER {
             return Ok(None);
         }
         User::query().find(id).await
     }
 
-    fn token_holder_id(&self) -> i64 {
+    fn token_holder_id(&self) -> u64 {
         self.id
     }
 }
 ```
+
+`Key` is the type of the user's id: `u64` in an application from `laravel new --rust`, `i64` where your models use it. Tokens keep it as a signed 64-bit `holder_id`, so an id beyond `i64::MAX` can't hold a token.
 
 Two more answers are yours, both yes unless you say otherwise: `may_use_tokens`, asked on every request, so a deactivated account's tokens stop at once; and `may_grant`, whether the user may give a token an ability, such as when they hold the permission it stands for. A token always acts as its holder, with the holder's own rights.
 
@@ -200,7 +204,7 @@ pub async fn index(user: Authenticated<User>, token: CurrentToken) -> laravel::R
 }
 
 pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
-    token.0.revoke().await?;
+    token.revoke().await?;
 
     Ok(NoContent)
 }
@@ -212,11 +216,11 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | --- | --- |
 | No token | 401, `WWW-Authenticate: Bearer` |
 | A token that is misshapen, unknown, wrong, expired, revoked, or whose holder is gone or may not use tokens | 401, `WWW-Authenticate: Bearer error="invalid_token"` |
-| A token in the URL (`?access_token=`) | 400, `WWW-Authenticate: Bearer error="invalid_request"` |
+| A token in the URL (`?access_token=`), or more than one `Authorization` header | 400, `WWW-Authenticate: Bearer error="invalid_request"` |
 | A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | More than 30 failed tokens a minute from one address | 429 |
 
-A token gets the abilities its holder gives it, or `*` for every ability, which only a holder who may give every declared ability may give. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token and one for its holder.
+A token gets the abilities its holder gives it, or `*` for every ability, which only a holder who may give every declared ability may give. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its holder, and one read of the failed-attempts limit from the cache.
 
 ## Moving over
 
@@ -248,7 +252,43 @@ The console acts as the operator, who may give any declared ability, such as for
 
 ## Without Inertia
 
-Leave the `ui` feature off: the same routes answer JSON for a client of your own (see [The routes](#the-routes)), and `create_token`, `tokens` and `revoke` serve pages of your own.
+Leave the `ui` feature off: the same routes answer JSON for a client of your own (see [The routes](#the-routes)), and the Rust functions serve pages of your own. Three handlers with plain HTML views, `resources/views/api_tokens/index.html` and `created.html`:
+
+```rust,ignore
+use laravel::auth::Auth;
+use laravel::prelude::*;
+use laravel::validation::ValidRequest;
+use laravel::view::{View, data, view};
+use laravel_rust_api_tokens::tokens::NewToken;
+use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
+
+pub async fn index(auth: Auth<User>) -> laravel::Result<View> {
+    let me = auth.user().await?.or_abort(401)?;
+    let tokens = me.tokens().await?;
+
+    Ok(view("api_tokens.index", data! { tokens }))
+}
+
+// `NewToken` asks for the user's password, as the package's own route does.
+pub async fn store(auth: Auth<User>, input: ValidRequest<NewToken>) -> laravel::Result<View> {
+    let me = auth.user().await?.or_abort(401)?;
+    let (form, _) = input.into_parts();
+    let issued = me.create_token(form.name).abilities(form.abilities.unwrap_or_default()).await?;
+
+    // The only time the whole token is shown.
+    Ok(view("api_tokens.created", data! { plain_text_token => issued.plain_text_token }))
+}
+
+pub async fn destroy(auth: Auth<User>, api_token: ApiToken) -> laravel::Result<Redirect> {
+    let me = auth.user().await?.or_abort(401)?;
+    laravel::abort_unless(api_token.is_held_by(&me), 404)?;
+    api_token.revoke().await?;
+
+    Ok(Redirect::to("/settings/api-tokens"))
+}
+```
+
+A route that binds `ApiToken` names its parameter `{api_token}`. `me.revoke_tokens()` revokes all of them at once.
 
 ## Testing
 

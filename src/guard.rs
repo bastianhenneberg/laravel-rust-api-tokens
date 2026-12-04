@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 
 use laravel::auth::{Authenticatable, RequestGuard};
-use laravel::http::header::WWW_AUTHENTICATE;
+use laravel::http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 
@@ -16,6 +16,9 @@ pub const UNAUTHENTICATED: &str = "Unauthenticated.";
 
 /// The message of the `400` for a token in the URL. Translate it by this text.
 pub const TOKEN_IN_URL: &str = "Send the token in the Authorization header, not in the URL.";
+
+/// The message of the `400` for a request with more than one `Authorization` header. Translate it by this text.
+pub const SEVERAL_TOKENS: &str = "Send one Authorization header.";
 
 /// The message of a `403` for a token without the ability a route needs. Translate it by this text.
 pub const MISSING_ABILITY: &str = "The token may not do this.";
@@ -39,8 +42,8 @@ const FAILED_ATTEMPTS: u32 = 30;
 /// ```
 ///
 /// A request without a token gets `401` with `WWW-Authenticate: Bearer`; one whose token doesn't work, for any
-/// reason, `401` with `Bearer error="invalid_token"`; one with a token in the URL, `400` with
-/// `Bearer error="invalid_request"`. After 30 failed attempts in a minute from one address, `429`.
+/// reason, `401` with `Bearer error="invalid_token"`; one with a token in the URL or more than one `Authorization`
+/// header, `400` with `Bearer error="invalid_request"`. After 30 failed attempts in a minute from one address, `429`.
 pub struct ApiTokenGuard<U>(PhantomData<fn() -> U>);
 
 impl<U> Default for ApiTokenGuard<U> {
@@ -70,6 +73,7 @@ impl<U: HasApiTokens + Authenticatable> RequestGuard for ApiTokenGuard<U> {
 
 /// A token that works and its holder.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct Authentication<U> {
     /// The token the request carries.
     pub token: ApiToken,
@@ -79,11 +83,15 @@ pub struct Authentication<U> {
 
 /// Why a request isn't let in by its token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Rejection {
     /// It carries no token.
     Missing,
     /// It carries a token in the URL, where logs, proxies and browser histories keep it (RFC 6750 §5.3).
     InUrl,
+    /// It carries more than one `Authorization` header, which a proxy in front may read differently than the
+    /// application (RFC 9110 §5.3).
+    SeveralHeaders,
     /// Its token doesn't work: misshapen, wrong, expired, revoked, or its holder is gone or may not use tokens. Which
     /// one is not told.
     Invalid,
@@ -96,6 +104,7 @@ impl Rejection {
             Rejection::Missing => (401, UNAUTHENTICATED, "Bearer"),
             Rejection::Invalid => (401, UNAUTHENTICATED, r#"Bearer error="invalid_token""#),
             Rejection::InUrl => (400, TOKEN_IN_URL, r#"Bearer error="invalid_request""#),
+            Rejection::SeveralHeaders => (400, SEVERAL_TOKENS, r#"Bearer error="invalid_request""#),
         };
 
         laravel::abort_with(status, message).with_header(WWW_AUTHENTICATE, challenge)
@@ -113,6 +122,9 @@ impl Rejection {
 pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result<Result<Authentication<U>, Rejection>> {
     if has_token_in_url(request) {
         return Ok(Err(Rejection::InUrl));
+    }
+    if request.headers().get_all(AUTHORIZATION).iter().nth(1).is_some() {
+        return Ok(Err(Rejection::SeveralHeaders));
     }
     let Some(plain) = request.bearer_token() else {
         return Ok(Err(Rejection::Missing));
@@ -147,7 +159,10 @@ async fn working<U: HasApiTokens>(presented: Presented<'_>) -> laravel::Result<O
     if !token.has_secret(presented.secret) || token.is_expired() {
         return Ok(None);
     }
-    let Some(holder) = U::find_token_holder(&token.holder_type, token.holder_id).await? else {
+    let Ok(key) = U::Key::try_from(token.holder_id) else {
+        return Ok(None);
+    };
+    let Some(holder) = U::find_token_holder(&token.holder_type, key).await? else {
         return Ok(None);
     };
     if !token.is_held_by(&holder) || !holder.may_use_tokens().await? {
@@ -193,12 +208,29 @@ fn percent_decoded(text: &str) -> String {
 ///
 /// ```ignore
 /// pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
-///     token.0.revoke().await?;
+///     token.revoke().await?;
 ///     Ok(NoContent)
 /// }
 /// ```
 #[derive(Debug, Clone)]
-pub struct CurrentToken(pub ApiToken);
+pub struct CurrentToken(ApiToken);
+
+impl CurrentToken {
+    /// Revokes the token, such as when its client signs out.
+    ///
+    /// # Errors
+    ///
+    /// When the token can't be deleted.
+    pub async fn revoke(self) -> laravel::Result<()> {
+        self.0.revoke().await
+    }
+
+    /// The token itself.
+    #[must_use]
+    pub fn into_token(self) -> ApiToken {
+        self.0
+    }
+}
 
 impl std::ops::Deref for CurrentToken {
     type Target = ApiToken;
