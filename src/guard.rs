@@ -1,0 +1,246 @@
+//! Who a request with a token is, answered as RFC 6750 asks.
+
+use std::marker::PhantomData;
+
+use laravel::auth::{Authenticatable, RequestGuard};
+use laravel::http::header::WWW_AUTHENTICATE;
+use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
+
+use crate::plain::{self, Presented};
+use crate::settings::Settings;
+use crate::{ApiToken, HasApiTokens};
+
+/// The message of a `401`: the request carries no token, or one that doesn't work. Translate it by this text.
+pub const UNAUTHENTICATED: &str = "Unauthenticated.";
+
+/// The message of the `400` for a token in the URL. Translate it by this text.
+pub const TOKEN_IN_URL: &str = "Send the token in the Authorization header, not in the URL.";
+
+/// The message of a `403` for a token without the ability a route needs. Translate it by this text.
+pub const MISSING_ABILITY: &str = "The token may not do this.";
+
+/// Where the request's token is noted for the rest of the request, and for its log lines: its id, never the secret.
+pub(crate) const TOKEN_IN_CONTEXT: &str = "api_token_id";
+
+/// Failed attempts allowed per address and minute before the guard stops looking tokens up.
+const FAILED_ATTEMPTS: u32 = 30;
+
+/// The request guard for routes that take API tokens: put it in front of them with the framework's
+/// `Authenticate::via`, and `Authenticated<User>` is the token's holder.
+///
+/// ```ignore
+/// use laravel::auth::Authenticate;
+/// use laravel_rust_api_tokens::ApiTokenGuard;
+///
+/// route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
+///     route.get("/me", users::me);
+/// });
+/// ```
+///
+/// A request without a token gets `401` with `WWW-Authenticate: Bearer`; one whose token doesn't work, for any
+/// reason, `401` with `Bearer error="invalid_token"`; one with a token in the URL, `400` with
+/// `Bearer error="invalid_request"`. After 30 failed attempts in a minute from one address, `429`.
+pub struct ApiTokenGuard<U>(PhantomData<fn() -> U>);
+
+impl<U> Default for ApiTokenGuard<U> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<U> std::fmt::Debug for ApiTokenGuard<U> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ApiTokenGuard")
+            .field(&std::any::type_name::<U>())
+            .finish()
+    }
+}
+
+impl<U: HasApiTokens + Authenticatable> RequestGuard for ApiTokenGuard<U> {
+    type User = U;
+
+    async fn user(&self, request: &Request) -> laravel::Result<Option<U>> {
+        match authenticate::<U>(request).await? {
+            Ok(authenticated) => Ok(Some(authenticated.holder)),
+            Err(rejection) => Err(rejection.into_error()),
+        }
+    }
+}
+
+/// A token that works and its holder.
+#[derive(Debug)]
+pub struct Authentication<U> {
+    /// The token the request carries.
+    pub token: ApiToken,
+    /// Whom it acts as.
+    pub holder: U,
+}
+
+/// Why a request isn't let in by its token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rejection {
+    /// It carries no token.
+    Missing,
+    /// It carries a token in the URL, where logs, proxies and browser histories keep it (RFC 6750 §5.3).
+    InUrl,
+    /// Its token doesn't work: misshapen, wrong, expired, revoked, or its holder is gone or may not use tokens. Which
+    /// one is not told.
+    Invalid,
+}
+
+impl Rejection {
+    /// The answer RFC 6750 §3.1 gives: the status, `WWW-Authenticate` and a message.
+    pub fn into_error(self) -> laravel::Error {
+        let (status, message, challenge) = match self {
+            Rejection::Missing => (401, UNAUTHENTICATED, "Bearer"),
+            Rejection::Invalid => (401, UNAUTHENTICATED, r#"Bearer error="invalid_token""#),
+            Rejection::InUrl => (400, TOKEN_IN_URL, r#"Bearer error="invalid_request""#),
+        };
+
+        laravel::abort_with(status, message).with_header(WWW_AUTHENTICATE, challenge)
+    }
+}
+
+/// The token a request carries in `Authorization: Bearer` and its holder, when it works; the reason otherwise.
+///
+/// The guard asks this; call it yourself where a route answers a missing token its own way, such as MCP's
+/// `resource_metadata`. A working token is noted as used and as the request's token, for [`CurrentToken`].
+///
+/// # Errors
+///
+/// `429` after too many failed attempts from the request's address, or when the token or its holder can't be read.
+pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result<Result<Authentication<U>, Rejection>> {
+    if has_token_in_url(request) {
+        return Ok(Err(Rejection::InUrl));
+    }
+    let Some(plain) = request.bearer_token() else {
+        return Ok(Err(Rejection::Missing));
+    };
+
+    // Counted only when a token fails, per address: once over the limit nothing is looked up, so guessing stops
+    // instead of only slowing down...
+    let attempts = format!("api-tokens:{}", request.ip());
+    let limit = Limit::per_minute(FAILED_ATTEMPTS);
+    rate_limit::check(&attempts, limit).await??;
+
+    let settings = laravel::resolve::<Settings>().await?;
+    let found = match plain::parse(plain, settings.without_checksum) {
+        Some(presented) => working::<U>(presented).await?,
+        None => None,
+    };
+    let Some(authentication) = found else {
+        rate_limit::hit(&attempts, limit).await?;
+        return Ok(Err(Rejection::Invalid));
+    };
+
+    authentication.token.mark_used().await?;
+    laravel::context::add(TOKEN_IN_CONTEXT, authentication.token.id);
+
+    Ok(Ok(authentication))
+}
+
+async fn working<U: HasApiTokens>(presented: Presented<'_>) -> laravel::Result<Option<Authentication<U>>> {
+    let Some(token) = ApiToken::find_once(presented.id).await? else {
+        return Ok(None);
+    };
+    if !token.has_secret(presented.secret) || token.is_expired() {
+        return Ok(None);
+    }
+    let Some(holder) = U::find_token_holder(&token.holder_type, token.holder_id).await? else {
+        return Ok(None);
+    };
+    if !token.is_held_by(&holder) || !holder.may_use_tokens().await? {
+        return Ok(None);
+    }
+
+    Ok(Some(Authentication { token, holder }))
+}
+
+/// Whether the query string has `access_token`, however it is spelled in percent-encoding.
+fn has_token_in_url(request: &Request) -> bool {
+    request.uri().query().is_some_and(|query| {
+        query
+            .split('&')
+            .map(|pair| pair.split_once('=').map_or(pair, |(name, _)| name))
+            .any(|name| percent_decoded(name) == "access_token")
+    })
+}
+
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        let escaped = (byte == b'%')
+            .then(|| bytes.get(index + 1..index + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
+        if let Some(value) = escaped {
+            decoded.push(value);
+            index += 3;
+        } else {
+            decoded.push(if byte == b'+' { b' ' } else { byte });
+            index += 1;
+        }
+    }
+
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+/// The token the request was let in with, by [`ApiTokenGuard`] or [`authenticate`]. A handler that takes it answers
+/// `401` to a request let in some other way, such as by the session or by `acting_as` in a test.
+///
+/// ```ignore
+/// pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
+///     token.0.revoke().await?;
+///     Ok(NoContent)
+/// }
+/// ```
+#[derive(Debug, Clone)]
+pub struct CurrentToken(pub ApiToken);
+
+impl std::ops::Deref for CurrentToken {
+    type Target = ApiToken;
+
+    fn deref(&self) -> &ApiToken {
+        &self.0
+    }
+}
+
+impl<S: Send + Sync> laravel::axum::extract::FromRequestParts<S> for CurrentToken {
+    type Rejection = laravel::Error;
+
+    async fn from_request_parts(_parts: &mut laravel::axum::http::request::Parts, _state: &S) -> laravel::Result<Self> {
+        current_token()
+            .await?
+            .map(Self)
+            .ok_or_else(|| Rejection::Missing.into_error())
+    }
+}
+
+/// The token the current request was let in with, if it was let in by one.
+///
+/// # Errors
+///
+/// When the token can't be read.
+pub async fn current_token() -> laravel::Result<Option<ApiToken>> {
+    match laravel::context::get::<i64>(TOKEN_IN_CONTEXT) {
+        Some(id) => ApiToken::find_once(id).await,
+        None => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::percent_decoded;
+
+    #[test]
+    fn names_are_percent_decoded() {
+        assert_eq!(percent_decoded("access%5Ftoken"), "access_token");
+        assert_eq!(percent_decoded("access%5ftoken"), "access_token");
+        assert_eq!(percent_decoded("%61ccess_token"), "access_token");
+        assert_eq!(percent_decoded("a+b%2"), "a b%2");
+        assert_eq!(percent_decoded("%zz"), "%zz");
+    }
+}

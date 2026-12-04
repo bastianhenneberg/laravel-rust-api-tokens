@@ -1,0 +1,249 @@
+//! The routes with which a signed-in user looks after their tokens, as a client that asks for JSON uses them, with
+//! or without the `ui` feature, and the `management` switch in front of them.
+
+mod common;
+
+use common::{ADMINISTER, PASSWORD, READ_POSTS, User, token_for};
+use laravel::feature;
+use laravel::testing::prelude::*;
+use laravel_rust_api_tokens::{ABILITY_NOT_GRANTABLE, ApiToken, HasApiTokens, management};
+use serde_json::json;
+
+const JSON: (&str, &str) = ("accept", "application/json");
+
+#[laravel::test(app = common::create)]
+async fn a_guest_gets_no_tokens_and_makes_none(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let token = ada.create_token("phone").await?.token;
+
+    app.get("/settings/api-tokens")
+        .header(JSON.0, JSON.1)
+        .await
+        .assert_unauthorized();
+    app.post("/settings/api-tokens")
+        .header(JSON.0, JSON.1)
+        .json(json!({ "name": "phone", "current_password": PASSWORD }))
+        .await
+        .assert_unauthorized();
+    app.delete(format!("/settings/api-tokens/{}", token.id))
+        .header(JSON.0, JSON.1)
+        .await
+        .assert_unauthorized();
+    app.delete("/settings/api-tokens")
+        .header(JSON.0, JSON.1)
+        .await
+        .assert_unauthorized();
+    app.assert_model_exists(&token).await;
+    assert_eq!(ApiToken::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_list_holds_only_the_users_own_tokens_without_their_secrets(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    ada.create_token("first").await?;
+    ada.create_token("second").abilities([READ_POSTS.name]).await?;
+    User::named("Bob").await?.create_token("bob's").await?;
+
+    let response = app
+        .get("/settings/api-tokens")
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .await;
+
+    response
+        .assert_ok()
+        .assert_json(json!([
+            { "name": "second", "abilities": ["posts:read"], "last_used_at": null },
+            { "name": "first", "abilities": [] },
+        ]))
+        .assert_json_count(2);
+    assert!(!response.text().contains("secret_hash"));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_token_is_issued_once_the_password_confirms_it(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+
+    let response = app
+        .post("/settings/api-tokens")
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .json(json!({
+            "name": "Deployment",
+            "abilities": ["posts:read"],
+            "expires_in_days": 30,
+            "current_password": PASSWORD,
+        }))
+        .await;
+
+    response
+        .assert_created()
+        .assert_header("cache-control", "no-store")
+        .assert_json(json!({ "token": { "name": "Deployment", "abilities": ["posts:read"] } }));
+    let plain = response.json()["plain_text_token"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let stored = ApiToken::query().first_or_fail().await?;
+    assert_eq!(stored.holder_id, ada.id);
+    assert_eq!(stored.expires_at, laravel::now().plus(30.days()).timestamp());
+    assert!(plain.starts_with(&format!("test_{}_", stored.id)));
+    app.get("/api/posts").token(&plain).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_wrong_password_or_invalid_input_issues_nothing(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let post = async |body: serde_json::Value| {
+        app.post("/settings/api-tokens")
+            .header(JSON.0, JSON.1)
+            .acting_as(&ada)
+            .json(body)
+            .await
+    };
+
+    post(json!({ "name": "phone", "current_password": "wrong" }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["current_password"]);
+    post(json!({ "current_password": PASSWORD }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["name"]);
+    post(json!({ "name": "phone", "current_password": PASSWORD, "abilities": ["posts:read", "posts:read"] }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["abilities"]);
+    post(json!({ "name": "phone", "current_password": PASSWORD, "abilities": [ADMINISTER.name] }))
+        .await
+        .assert_unprocessable()
+        .assert_json_path("errors.abilities.0", ABILITY_NOT_GRANTABLE);
+    post(json!({ "name": "phone", "current_password": PASSWORD, "expires_in_days": 1000 }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["expires_in_days"]);
+    assert_eq!(ApiToken::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn issuing_and_password_guesses_are_throttled(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    for _ in 0..6 {
+        app.post("/settings/api-tokens")
+            .header(JSON.0, JSON.1)
+            .acting_as(&ada)
+            .json(json!({ "name": "phone", "current_password": "guess" }))
+            .await
+            .assert_unprocessable();
+    }
+
+    app.post("/settings/api-tokens")
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .json(json!({ "name": "phone", "current_password": PASSWORD }))
+        .await
+        .assert_too_many_requests();
+    assert_eq!(ApiToken::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_user_revokes_one_of_their_tokens_but_not_anothers(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let adas = ada.create_token("phone").await?.token;
+    let bobs = bob.create_token("phone").await?.token;
+
+    app.delete(format!("/settings/api-tokens/{}", bobs.id))
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .await
+        .assert_not_found();
+    app.delete("/settings/api-tokens/999999")
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .await
+        .assert_not_found();
+    app.assert_model_exists(&bobs).await;
+
+    app.delete(format!("/settings/api-tokens/{}", adas.id))
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .await
+        .assert_no_content();
+    app.assert_model_missing(&adas).await;
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_user_revokes_all_their_tokens_at_once(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    ada.create_token("phone").await?;
+    ada.create_token("laptop").await?;
+    bob.create_token("phone").await?;
+
+    app.delete("/settings/api-tokens")
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .await
+        .assert_no_content();
+
+    assert!(ada.tokens().await?.is_empty());
+    assert_eq!(bob.tokens().await?.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn switched_off_the_routes_are_missing_and_tokens_still_work(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let issued = ada.create_token("phone").await?;
+    let other = token_for(&ada, &[READ_POSTS.name]).await?;
+    feature::deactivate(management).await?;
+
+    app.get("/settings/api-tokens")
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .await
+        .assert_not_found();
+    app.delete(format!("/settings/api-tokens/{}", issued.token.id))
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .await
+        .assert_not_found();
+    app.assert_model_exists(&issued.token).await;
+    app.get("/api/me").token(&issued.plain_text_token).await.assert_ok();
+    app.get("/api/posts").token(&other).await.assert_ok();
+
+    feature::activate(management).await?;
+    app.get("/settings/api-tokens")
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+fn the_menu_names_the_token_page_where_it_is_mounted(_app: Application) -> laravel::Result<()> {
+    let [tokens] = laravel_rust_api_tokens::menu()?.try_into().expect("one page");
+
+    assert_eq!(tokens.label, "api-tokens.title");
+    assert!(tokens.href.ends_with("/settings/api-tokens"), "{}", tokens.href);
+    assert_eq!(tokens.flag, "api_tokens");
+
+    Ok(())
+}

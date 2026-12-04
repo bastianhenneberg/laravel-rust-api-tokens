@@ -1,0 +1,177 @@
+// A test application with users, the guard on `/api`, and the package's routes under
+// `/settings`. Its helpers may `expect`: a failed setup should fail the test loudly...
+#![cfg(test)]
+
+use laravel::auth::{Auth, Authenticatable, Authenticate, RememberToken};
+use laravel::event::Event;
+use laravel::foundation::ApplicationBuilder;
+use laravel::hash::{Password, PasswordHash};
+#[cfg(feature = "ui")]
+use laravel::inertia;
+use laravel::model::{self, Updated, create, model};
+use laravel::testing::prelude::*;
+#[cfg(feature = "ui")]
+use laravel::view::Html;
+use laravel_rust_api_tokens::{
+    Abilities, Ability, ApiTokenGuard, ApiTokensServiceProvider, CurrentToken, HasApiTokens, RequireAbilities, USER,
+};
+
+laravel::db::migrations!(fn migrations = "tests/migrations");
+
+pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
+pub const WRITE_POSTS: Ability = Ability::new("posts:write", "Write posts");
+pub const ADMINISTER: Ability = Ability::new("admin", "Administer");
+
+pub const PASSWORD: &str = "secret";
+
+#[model]
+#[derive(Authenticatable)]
+pub struct User {
+    pub id: i64,
+    #[auth(username)]
+    pub name: String,
+    #[serde(skip)]
+    pub password: PasswordHash,
+    #[serde(skip)]
+    pub remember_token: Option<RememberToken>,
+    #[default]
+    pub is_active: bool,
+    #[default]
+    pub is_admin: bool,
+}
+
+impl HasApiTokens for User {
+    async fn find_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
+        if kind != USER {
+            return Ok(None);
+        }
+        User::query().find(id).await
+    }
+
+    fn token_holder_id(&self) -> i64 {
+        self.id
+    }
+
+    fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(self.is_active))
+    }
+
+    fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(ability.name != ADMINISTER.name || self.is_admin))
+    }
+}
+
+impl User {
+    pub async fn named(name: &str) -> laravel::Result<Self> {
+        create!(User {
+            name,
+            password: PASSWORD,
+            is_active: true,
+        })
+        .await
+    }
+}
+
+#[cfg(feature = "ui")]
+pub struct Pages;
+
+#[cfg(feature = "ui")]
+impl inertia::Middleware for Pages {
+    fn root_view(&self, page: &inertia::RootPage<'_>) -> laravel::Result<Html> {
+        Ok(Html::raw(format!(
+            "<html><head>{}</head><body>{}</body></html>",
+            page.head(),
+            page.body()
+        )))
+    }
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+struct NewPassword {
+    #[validate(required)]
+    password: Password,
+}
+
+pub fn provider() -> ApiTokensServiceProvider {
+    ApiTokensServiceProvider::new::<User>()
+        .prefix("test")
+        .abilities(Abilities::new([READ_POSTS, WRITE_POSTS, ADMINISTER]))
+        .max_tokens_per_holder(3)
+}
+
+pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_migrations(migrations())
+        .with_auth(|auth, _| {
+            auth.session::<model::Users<User>>();
+        })
+        .with_providers(move |providers| {
+            providers.add(provider);
+        })
+        .with_events(|events, _| {
+            // What the README tells an application to do: a new password ends every token.
+            events.listen(async |event: Event<Updated<User>>| {
+                if event.changes.has(User::password) {
+                    event.model.revoke_tokens().await?;
+                }
+                Ok::<_, laravel::Error>(())
+            });
+        })
+        .with_routing(|routing, _| {
+            routing.api(|route| {
+                route
+                    .middleware(Authenticate::via::<ApiTokenGuard<User>>())
+                    .group(|route| {
+                        route.get("/me", async |user: Authenticated<User>| Json(user.0));
+                        route.get("/token", async |token: CurrentToken| Json(token.0));
+                        route
+                            .get("/posts", async || "posts")
+                            .middleware(RequireAbilities::any([READ_POSTS.name, WRITE_POSTS.name]));
+                        route
+                            .post("/posts", async || "written")
+                            .middleware(RequireAbilities::all([READ_POSTS.name, WRITE_POSTS.name]));
+                        route.delete("/logout", async |token: CurrentToken| {
+                            token.0.revoke().await?;
+                            Ok::<_, laravel::Error>(laravel::http::NoContent)
+                        });
+                    });
+            });
+            routing.web(|route| {
+                route.prefix("/settings").group(laravel_rust_api_tokens::routes);
+                route.put("/password", async |auth: Auth<User>, input: Valid<NewPassword>| {
+                    auth.update_password(&input.password).await?;
+                    Ok::<_, laravel::Error>("changed")
+                });
+            });
+        })
+        .with_middleware(|middleware, _| {
+            #[cfg(feature = "ui")]
+            middleware.web(|web| {
+                web.append(inertia::middleware(Pages));
+            });
+            #[cfg(not(feature = "ui"))]
+            let _ = middleware;
+        })
+        .with_envs([
+            ("DB_CONNECTION", "postgres"),
+            ("MAIL_MAILER", "log"),
+            ("SESSION_DRIVER", "memory"),
+            ("CACHE_STORE", "memory"),
+        ])
+        .refresh_database()
+}
+
+pub fn create() -> Application {
+    configure(provider()).create()
+}
+
+/// Issues a token for `user` with these abilities.
+pub async fn token_for(user: &User, abilities: &[&str]) -> laravel::Result<String> {
+    Ok(user
+        .create_token("test")
+        .abilities(abilities.iter().copied())
+        .await?
+        .plain_text_token)
+}

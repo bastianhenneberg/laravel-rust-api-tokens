@@ -1,0 +1,289 @@
+# Laravel Rust API Tokens
+
+Programs and devices sign in with a token instead of a password. Each token acts as its holder within its abilities, always expires, and can be revoked at any time.
+
+Personal API tokens for [Laravel for Rust](https://laravel.com/rust/docs) applications, in the spirit of [Laravel Sanctum](https://laravel.com/docs/sanctum)'s API tokens.
+
+This is a community package. It is not made, maintained or endorsed by Laravel. Deutsch: [README.de.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.de.md).
+
+```rust,ignore
+use laravel_rust_api_tokens::{ApiTokenGuard, HasApiTokens, RequireAbilities};
+
+let issued = user.create_token("iPhone").abilities(["posts:read"]).await?;
+issued.plain_text_token; // lrt_42_…, shown once
+
+routing.api(|route| {
+    route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
+        route.get("/posts", posts::index).middleware(RequireAbilities::all(["posts:read"]));
+    });
+});
+```
+
+- **Every token expires.** 90 days unless the holder picks another lifetime, at most 365. There are no tokens that never expire.
+- **Recognisable when leaked.** Tokens look like `lrt_42_<secret><checksum>`: a prefix of your choice, so secret scanners know whose token they found, and a CRC32 checksum, so they tell a real token from look-alikes without asking you.
+- **Nothing to steal at rest.** Only a SHA-256 hash of the secret is stored, compared in constant time.
+- **As RFC 6750 asks.** The token comes in `Authorization: Bearer`, never in the URL. A rejected request gets `WWW-Authenticate` with the reason, and every rejected token looks the same from outside.
+- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits. Issuing a token asks for the password, 6 attempts a minute.
+- **Pages with your application's look.** With the `ui` feature, an Inertia page where users issue and revoke their own tokens.
+
+## Requirements
+
+- Rust 1.99 or newer
+- `laravel-rust` 0.2 with a database driver. The tests run on PostgreSQL.
+
+| Feature | Default | What it does |
+| --- | --- | --- |
+| `ui` | no | The page where users look after their tokens, rendered with Inertia, and `laravel api-tokens:ui`. Without it the same routes answer JSON. |
+
+## 1. Install
+
+```sh
+cargo add laravel-rust-api-tokens               # the core and JSON routes
+cargo add laravel-rust-api-tokens --features ui  # with the page
+```
+
+With `ui`, run `laravel api-tokens:ui` afterwards: it writes the page into `resources/js` (see [The page](#the-page)).
+
+The page is built from your application's [shadcn/ui](https://ui.shadcn.com) components `badge`, `button`, `checkbox`, `dialog`, `field`, `input`, `label` and `radio-group`. While one is missing, the command writes nothing and names the ones to add:
+
+```sh
+npx shadcn@latest add badge button checkbox dialog field input label radio-group
+```
+
+## 2. Register the provider
+
+Declare the abilities a token may get, and choose your prefix:
+
+```rust,ignore
+use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
+
+pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
+pub const WRITE_POSTS: Ability = Ability::new("posts:write", "Write posts");
+
+Application::configure()
+    .with_providers(|providers| {
+        providers.add(
+            ApiTokensServiceProvider::new::<User>()
+                .prefix("blog")
+                .abilities(Abilities::new([READ_POSTS, WRITE_POSTS])),
+        );
+    })
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `prefix(..)` | `lrt` | How every token begins: 1 to 16 lowercase letters and digits. Changing it later ends no token. |
+| `abilities(..)` | none | The abilities a token may get. A label is the text or a key of your translations. |
+| `lifetime_in_days(..)` | 90 | How long a token works unless its holder picks another lifetime. |
+| `max_lifetime_in_days(..)` | 365 | How long a token may work at most. |
+| `max_tokens_per_holder(..)` | 20 | How many working tokens a holder may have at once. |
+| `accept_tokens_without_checksum()` | off | Only for moving over from tokens of your own, see [Moving over](#moving-over). |
+
+A choice that makes no sense, such as a lifetime beyond the longest, stops the application when it boots.
+
+## 3. Migrate
+
+```sh
+laravel migrate
+```
+
+This creates `api_tokens`.
+
+## 4. Connect users
+
+Implement `HasApiTokens` for your user model:
+
+```rust,ignore
+use laravel_rust_api_tokens::{HasApiTokens, USER};
+
+impl HasApiTokens for User {
+    async fn find_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
+        if kind != USER {
+            return Ok(None);
+        }
+        User::query().find(id).await
+    }
+
+    fn token_holder_id(&self) -> i64 {
+        self.id
+    }
+}
+```
+
+Two more answers are yours, both yes unless you say otherwise: `may_use_tokens`, asked on every request, so a deactivated account's tokens stop at once; and `may_grant`, whether the user may give a token an ability, such as when they hold the permission it stands for. A token always acts as its holder, with the holder's own rights.
+
+Another kind of holder, such as a service account, returns a `holder_kind` of its own; its routes take its tokens through `ApiTokenGuard<ServiceAccount>`.
+
+## 5. What only your application knows
+
+Which routes take tokens, and when tokens end. Put the guard in front of your API, and the package's routes where your signed-in users are:
+
+```rust,ignore
+use laravel::auth::Authenticate;
+use laravel_rust_api_tokens::{ApiTokenGuard, RequireAbilities};
+
+routing.api(|route| {
+    route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
+        route.get("/posts", posts::index).middleware(RequireAbilities::any(["posts:read", "posts:write"]));
+        route.post("/posts", posts::store).middleware(RequireAbilities::all(["posts:write"]));
+    });
+});
+
+routing.web(|route| {
+    route.prefix("/settings").middleware(Authenticate).group(laravel_rust_api_tokens::routes);
+});
+```
+
+A new password should end every token. The package doesn't know your password change, so listen for it in `src/app.rs`:
+
+```rust,ignore
+use laravel::event::Event;
+use laravel::model::Updated;
+
+.with_events(|events, _| {
+    events.listen(async |event: Event<Updated<User>>| {
+        if event.changes.has(User::password) {
+            event.model.revoke_tokens().await?;
+        }
+        Ok::<_, laravel::Error>(())
+    });
+})
+```
+
+This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so delete them with their holder too: `user.revoke_tokens()` or `revoke_all_of(USER, &ids)`. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired.
+
+## 6. Switch it on
+
+The package's routes answer while the feature flag `api_tokens` is on, which it is by default. Switch it off, and they answer 404 while every token keeps working:
+
+```rust,ignore
+laravel::feature::deactivate(laravel_rust_api_tokens::management).await?;
+```
+
+`laravel_rust_api_tokens::menu()` lists the package's page for your menu, with its label key, link and flag.
+
+## The page
+
+With the `ui` feature the page comes with the crate. Run `laravel api-tokens:ui` after installing and after every update: it writes it to `resources/js/pages/vendor/api-tokens` and `resources/js/vendor/api-tokens`, replacing what an earlier version wrote, and Vite builds it with your own pages. Check the files in.
+
+The command replaces and removes only files that start with its line `// Generated by laravel-rust-api-tokens …`. A file of your own where the page goes, or a symbolic link on the way, stops it before it writes anything, with a message naming the path.
+
+So that no update goes unnoticed, add a test:
+
+```rust,ignore
+#[test]
+fn the_pages_of_the_packages_are_current() {
+    laravel_rust_api_tokens::assert_ui_current("resources/js");
+}
+```
+
+The page imports shadcn/ui's components from `@/components/ui` and brings its own page header and form sections. Its list is drawn by your application's table: render the page inside `ApiTokensUi` and hand it your table.
+
+```tsx
+import { ApiTokensUi } from '@/vendor/api-tokens/ui';
+
+<ApiTokensUi DataTable={DataTable}>{page}</ApiTokensUi>
+```
+
+`DataTable` takes `ApiTokensTableProps` from the same file. The page also needs `react` 19 and `@inertiajs/react` 3.
+
+A new token is shown once, from `flash.api_token` (`name`, `plain_text_token`), until the user says they have it. After a change the package flashes a toast, `flash.toast`, whose `message` is a key of its wording, such as `api-tokens.created`; the wording of the toasts alone is in `@/vendor/api-tokens/toasts`, small enough to load with every page.
+
+## Using tokens
+
+```rust,ignore
+use laravel_rust_api_tokens::CurrentToken;
+
+pub async fn index(user: Authenticated<User>, token: CurrentToken) -> laravel::Result<Json<Vec<Post>>> {
+    if token.can("posts:write") { /* ... */ }
+    // ...
+}
+
+pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
+    token.0.revoke().await?;
+
+    Ok(NoContent)
+}
+```
+
+`CurrentToken` is the token the request came with; `current_token()` asks for it anywhere in the request. Its id is in the request's context as `api_token_id`, so it reaches your logs and queued jobs.
+
+| The request | The answer |
+| --- | --- |
+| No token | 401, `WWW-Authenticate: Bearer` |
+| A token that is misshapen, unknown, wrong, expired, revoked, or whose holder is gone or may not use tokens | 401, `WWW-Authenticate: Bearer error="invalid_token"` |
+| A token in the URL (`?access_token=`) | 400, `WWW-Authenticate: Bearer error="invalid_request"` |
+| A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
+| More than 30 failed tokens a minute from one address | 429 |
+
+A token gets the abilities its holder gives it, or `*` for every ability, which only a holder who may give every declared ability may give. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token and one for its holder.
+
+## Moving over
+
+An application that issued tokens of its own, `<prefix>_<id>_<secret>` with a SHA-256 hash of the secret, moves them into `api_tokens` and switches on `accept_tokens_without_checksum()`: their tokens keep working, and new ones get the checksum. This is a help for moving over, not a second format: a new application leaves it off. Every moved token needs an expiry; give tokens that had none one, such as a year from the move, and tell their holders.
+
+## The routes
+
+| Method | Path | With `ui` | As JSON |
+| --- | --- | --- | --- |
+| GET | `/api-tokens` | the page | the user's tokens, newest first |
+| POST | `/api-tokens` | back to the page | 201 with the token and `plain_text_token`, `Cache-Control: no-store` |
+| DELETE | `/api-tokens/{api_token}` | back to the page | 204 |
+| DELETE | `/api-tokens` | back to the page | 204, every token of the user revoked |
+
+`POST` takes `name`, `abilities`, `expires_in_days` and `current_password`. A client that asks for JSON (`Accept: application/json`) always gets JSON. Errors come as 422 with the messages by field: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` and `LIFETIME_OUT_OF_RANGE`. Another user's token answers 404.
+
+## Console
+
+| Command | What it does |
+| --- | --- |
+| `laravel api-tokens:issue <holder> <name> [--ability …] [--days …] [--kind …]` | Issues a token and shows it once. |
+| `laravel api-tokens:list <holder> [--kind …]` | Lists a holder's tokens. |
+| `laravel api-tokens:revoke <id>` | Revokes a token. |
+| `laravel api-tokens:revoke-all <holder> [--kind …]` | Revokes every token of a holder. |
+| `laravel api-tokens:prune-expired [--hours 24]` | Deletes tokens that expired some time ago. |
+| `laravel api-tokens:ui` | Writes the page into `resources/js` (with `ui`). |
+
+The console acts as the operator, who may give any declared ability, such as for a deployment's token.
+
+## Without Inertia
+
+Leave the `ui` feature off: the same routes answer JSON for a client of your own (see [The routes](#the-routes)), and `create_token`, `tokens` and `revoke` serve pages of your own.
+
+## Testing
+
+`acting_as` signs a user in without a token, so the guard lets the request through, but `CurrentToken` and `RequireAbilities` find no token and answer 401. Test token routes with a real token:
+
+```rust,ignore
+let token = user.create_token("test").abilities(["posts:read"]).await?.plain_text_token;
+
+app.get("/api/posts").token(&token).await.assert_ok();
+```
+
+## Translations
+
+The package's errors are English sentences, which [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) translates by their text. The German ones are in [README.de.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.de.md#übersetzungen).
+
+## Updating
+
+After `cargo update`, run `laravel api-tokens:ui` with `ui`, so the page in `resources/js` matches the new version; `assert_ui_current` fails until you do.
+
+## Limitations
+
+- **No cookies.** Tokens are for programs and devices; a single-page application of your own signs in with the session.
+- **One holder type per guard.** A route takes the tokens of one kind of holder.
+
+## Developing
+
+```sh
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --all-features --locked             # needs PostgreSQL at DATABASE_URL
+cargo test --no-default-features --locked      # the core alone
+cargo deny check
+scripts/rust-like-ci.sh                        # CI's Rust jobs with the Rust CI pins, in Docker, with its own PostgreSQL
+npm ci && npm run types:check && npm run check && npm test   # the page, against stand-ins for shadcn/ui
+```
+
+## License
+
+MIT. See `LICENSE`.

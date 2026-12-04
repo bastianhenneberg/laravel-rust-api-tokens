@@ -1,0 +1,140 @@
+//! The stored token.
+
+use std::fmt::Write as _;
+
+use laravel::db::Json;
+use laravel::model::model;
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
+
+use crate::{EVERY_ABILITY, HasApiTokens};
+
+/// A personal API token, acting as its holder within its abilities until it expires or is revoked.
+///
+/// Only a SHA-256 hash of its secret is kept: the secret is random and long, so a slow hash would only slow down
+/// every request, and a leaked table opens nothing.
+#[model]
+pub struct ApiToken {
+    /// Its key, part of the token so that it is found without searching by the secret.
+    pub id: i64,
+    /// What kind of holder it acts as, such as [`USER`](crate::USER).
+    pub holder_type: String,
+    /// Whom it acts as, among holders of that kind.
+    pub holder_id: i64,
+    /// What its holder calls it, such as "iPhone".
+    pub name: String,
+    #[serde(skip)]
+    secret_hash: String,
+    /// What it may be used for, such as `posts:read`; [`EVERY_ABILITY`] for everything.
+    pub abilities: Json<Vec<String>>,
+    /// When it stops working. Every token has one.
+    pub expires_at: Timestamp,
+    /// When a client last used it, noted at most once a minute.
+    pub last_used_at: Option<Timestamp>,
+    /// When it was issued.
+    pub created_at: Timestamp,
+    /// When it last changed.
+    pub updated_at: Timestamp,
+}
+
+impl ApiToken {
+    /// Whether the token may be used for `ability`.
+    #[must_use]
+    pub fn can(&self, ability: &str) -> bool {
+        self.abilities
+            .0
+            .iter()
+            .any(|held| held == ability || held == EVERY_ABILITY)
+    }
+
+    /// Whether the token may not be used for `ability`.
+    #[must_use]
+    pub fn cant(&self, ability: &str) -> bool {
+        !self.can(ability)
+    }
+
+    /// Whether its time ran out.
+    #[must_use]
+    pub fn is_expired(&self) -> bool {
+        self.expires_at.is_past()
+    }
+
+    /// Whether `holder` holds it.
+    #[must_use]
+    pub fn is_held_by(&self, holder: &impl HasApiTokens) -> bool {
+        self.holder_type == holder.holder_kind() && self.holder_id == holder.token_holder_id()
+    }
+
+    /// Revokes the token: it stops working at once, and its row is gone.
+    ///
+    /// # Errors
+    ///
+    /// When it can't be deleted.
+    pub async fn revoke(self) -> laravel::Result<()> {
+        self.delete().await
+    }
+
+    /// The tokens of the holder of `kind` with key `id`, newest first.
+    pub(crate) async fn held_by(kind: &str, id: i64) -> laravel::Result<Vec<Self>> {
+        ApiToken::query()
+            .filter(ApiToken::holder_type.eq(kind))
+            .filter(ApiToken::holder_id.eq(id))
+            .order_by(ApiToken::id.desc())
+            .get()
+            .await
+    }
+
+    /// The token stored under `id`, read once per request however often it is asked for.
+    pub(crate) async fn find_once(id: i64) -> laravel::Result<Option<Self>> {
+        laravel::once_for(id, async |id| ApiToken::query().find(id).await).await
+    }
+
+    /// Whether `secret` is this token's. How long the answer takes doesn't tell how much of a guess was right.
+    pub(crate) fn has_secret(&self, secret: &str) -> bool {
+        self.secret_hash.as_bytes().ct_eq(hash(secret).as_bytes()).into()
+    }
+
+    /// Notes that a client used the token, at most once a minute, so that reading doesn't write on every request.
+    pub(crate) async fn mark_used(&self) -> laravel::Result<()> {
+        let now = laravel::now();
+        let recently = now.minus(1.minutes()).timestamp();
+        if self.last_used_at.is_some_and(|used| used >= recently) {
+            return Ok(());
+        }
+
+        // Another request may have noted it since this one read the token...
+        ApiToken::query()
+            .filter(ApiToken::id.eq(self.id))
+            .filter(ApiToken::last_used_at.is_null() | ApiToken::last_used_at.lt(recently))
+            .update()
+            .last_used_at(now.timestamp())
+            .await?;
+
+        Ok(())
+    }
+}
+
+/// How a secret is stored: SHA-256, in lowercase hex.
+pub(crate) fn hash(secret: &str) -> String {
+    Sha256::digest(secret.as_bytes())
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secrets_are_stored_as_sha256_in_hex() {
+        assert_eq!(
+            hash("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+}

@@ -1,0 +1,93 @@
+//! The console commands, which look after tokens without any page.
+
+mod common;
+
+use common::{READ_POSTS, User, token_for};
+use laravel::testing::prelude::*;
+use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
+
+#[laravel::test(app = common::create)]
+async fn a_token_is_issued_listed_and_revoked(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+
+    let issued = app
+        .command(&format!(
+            "api-tokens:issue {} Deployment --ability posts:read --ability admin --days 7",
+            ada.id
+        ))
+        .await;
+    issued
+        .assert_successful()
+        .assert_error_output_contains("It is shown only now");
+    let token = ApiToken::query().first_or_fail().await?;
+    // The operator may give what the user couldn't...
+    assert_eq!(token.abilities.0, ["admin", "posts:read"]);
+    let plain = issued.output().trim().to_owned();
+    assert!(plain.starts_with(&format!("test_{}_", token.id)), "{plain}");
+    app.get("/api/posts").token(&plain).await.assert_ok();
+
+    app.command(&format!("api-tokens:list {}", ada.id))
+        .await
+        .assert_successful()
+        .assert_output_contains("Deployment")
+        .assert_output_contains("admin, posts:read");
+
+    app.command(&format!("api-tokens:revoke {}", token.id))
+        .await
+        .assert_successful()
+        .assert_error_output_contains(&format!("Token {} revoked.", token.id));
+    app.assert_model_missing(&token).await;
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_unknown_holder_or_ability_issues_nothing(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+
+    app.command("api-tokens:issue 999999 Deployment")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("There is no holder of kind `user` with the id 999999.");
+    app.command(&format!("api-tokens:issue {} Deployment --kind robot", ada.id))
+        .await
+        .assert_failed()
+        .assert_error_output_contains("There is no holder of kind `robot`");
+    app.command(&format!(
+        "api-tokens:issue {} Deployment --ability posts:delete",
+        ada.id
+    ))
+    .await
+    .assert_failed();
+    app.command(&format!("api-tokens:issue {} Deployment --days 400", ada.id))
+        .await
+        .assert_failed();
+    assert_eq!(ApiToken::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn every_token_of_a_holder_is_revoked_and_old_ones_pruned(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let phone = token_for(&ada, &[]).await?;
+    ada.create_token("laptop").abilities([READ_POSTS.name]).await?;
+    bob.create_token("phone").expires_in_days(1).await?;
+
+    app.command(&format!("api-tokens:revoke-all {}", ada.id))
+        .await
+        .assert_successful()
+        .assert_error_output_contains("2 tokens revoked.");
+    assert!(ada.tokens().await?.is_empty());
+    app.get("/api/me").token(&phone).await.assert_unauthorized();
+
+    app.travel(3.days());
+    app.command("api-tokens:prune-expired")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("1 expired tokens deleted.");
+    assert_eq!(ApiToken::query().count().await?, 0);
+
+    Ok(())
+}

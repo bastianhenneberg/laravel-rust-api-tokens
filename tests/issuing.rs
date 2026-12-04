@@ -1,0 +1,193 @@
+mod common;
+#[path = "common/robot.rs"]
+mod robot;
+
+use common::{ADMINISTER, READ_POSTS, User, WRITE_POSTS, token_for};
+use laravel::model::update;
+use laravel::testing::prelude::*;
+use laravel::validation::InvalidInput;
+use laravel_rust_api_tokens::{
+    ABILITY_NOT_GRANTABLE, ApiToken, EVERY_ABILITY, HasApiTokens, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS,
+    UNKNOWN_ABILITY, revoke_all_of,
+};
+use robot::Robot;
+
+/// The first message under `field` of a refused token; none when it was issued.
+fn refusal(result: laravel::Result<impl std::fmt::Debug>, field: &str) -> Option<String> {
+    let error = result.err()?;
+
+    error
+        .downcast_ref::<InvalidInput>()?
+        .errors()
+        .get(field)?
+        .first()
+        .cloned()
+}
+
+#[laravel::test(app = common::create)]
+async fn a_token_is_stored_as_a_hash_and_shown_once_with_prefix_and_checksum(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+
+    let issued = ada.create_token("  iPhone  ").abilities([READ_POSTS.name]).await?;
+
+    let plain = &issued.plain_text_token;
+    assert!(plain.starts_with(&format!("test_{}_", issued.token.id)), "{plain}");
+    assert_eq!(plain.len(), format!("test_{}_", issued.token.id).len() + 46);
+    assert_eq!(issued.token.name, "iPhone");
+    assert_eq!(issued.token.abilities.0, ["posts:read"]);
+    assert_eq!(issued.token.holder_type, "user");
+    assert_eq!(issued.token.holder_id, ada.id);
+    assert_eq!(issued.token.expires_at, laravel::now().plus(90.days()).timestamp());
+    assert!(!format!("{issued:?}").contains(plain.as_str()));
+    let stored: String = laravel::db::table("api_tokens")
+        .select(["secret_hash"])
+        .first::<(String,)>()
+        .await?
+        .map_or_default(|(hash,)| hash);
+    assert_eq!(stored.len(), 64);
+    assert!(!plain.contains(&stored));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn every_token_expires_at_most_after_the_longest_lifetime(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+
+    let year = ada.create_token("year").expires_in_days(365).await?;
+    assert_eq!(year.token.expires_at, laravel::now().plus(365.days()).timestamp());
+
+    for days in [0, 366] {
+        let refused = ada.create_token("too long").expires_in_days(days).await;
+        assert_eq!(
+            refusal(refused, "expires_in_days").as_deref(),
+            Some(LIFETIME_OUT_OF_RANGE)
+        );
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_token_gets_only_declared_abilities_its_holder_may_give(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+
+    let unknown = ada.create_token("phone").abilities(["posts:delete"]).await;
+    assert_eq!(refusal(unknown, "abilities").as_deref(), Some(UNKNOWN_ABILITY));
+
+    let not_hers = ada.create_token("phone").abilities([ADMINISTER.name]).await;
+    assert_eq!(refusal(not_hers, "abilities").as_deref(), Some(ABILITY_NOT_GRANTABLE));
+
+    let everything = ada.create_token("phone").abilities([EVERY_ABILITY]).await;
+    assert_eq!(refusal(everything, "abilities").as_deref(), Some(ABILITY_NOT_GRANTABLE));
+
+    let mut ada = ada;
+    update!(ada { is_admin: true }).await?;
+    ada.create_token("phone")
+        .abilities([ADMINISTER.name, EVERY_ABILITY])
+        .await?;
+    assert_eq!(ApiToken::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn abilities_are_kept_once_each_in_order(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+
+    let issued = ada
+        .create_token("phone")
+        .abilities([WRITE_POSTS.name, READ_POSTS.name, WRITE_POSTS.name])
+        .await?;
+
+    assert_eq!(issued.token.abilities.0, ["posts:read", "posts:write"]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_name_is_required_short_and_without_invisible_characters(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+
+    for name in ["   ", &"x".repeat(256), "evil\u{202E}name", "nul\0"] {
+        let refused = ada.create_token(name).await;
+        assert!(refusal(refused, "name").is_some(), "{name:?}");
+    }
+    ada.create_token("👩‍💻 laptop").await?;
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_holder_has_only_so_many_working_tokens(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    for name in ["one", "two", "three"] {
+        ada.create_token(name).expires_in_days(1).await?;
+    }
+
+    let fourth = ada.create_token("four").await;
+    assert_eq!(refusal(fourth, "name").as_deref(), Some(TOO_MANY_TOKENS));
+
+    // Expired tokens open nothing and don't count...
+    app.travel(2.days());
+    ada.create_token("four").await?;
+    // ...nor do another holder's.
+    User::named("Bob").await?.create_token("bob's").await?;
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn tokens_belong_to_a_kind_of_holder(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let robot = Robot(ada.id);
+    ada.create_token("ada's").await?;
+    robot.create_token("robot's").await?;
+
+    assert_eq!(ada.tokens().await?.len(), 1);
+    assert_eq!(robot.tokens().await?[0].holder_type, "robot");
+
+    assert_eq!(revoke_all_of("robot", &[ada.id]).await?, 1);
+    assert_eq!(revoke_all_of("robot", &[]).await?, 0);
+    assert!(robot.tokens().await?.is_empty());
+    assert_eq!(ada.tokens().await?.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_holders_tokens_are_listed_newest_first_and_revoked_together(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    ada.create_token("first").await?;
+    ada.create_token("second").await?;
+    bob.create_token("bob's").await?;
+
+    let names: Vec<String> = ada.tokens().await?.into_iter().map(|token| token.name).collect();
+    assert_eq!(names, ["second", "first"]);
+
+    let third = token_for(&ada, &[]).await?;
+    assert!(third.starts_with("test_"));
+    assert_eq!(ada.revoke_tokens().await?, 3);
+    assert!(ada.tokens().await?.is_empty());
+    assert_eq!(bob.tokens().await?.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn pruning_deletes_tokens_long_expired(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    ada.create_token("short").expires_in_days(1).await?;
+    ada.create_token("long").expires_in_days(30).await?;
+
+    app.travel(1.days().hours(12));
+    assert_eq!(laravel_rust_api_tokens::prune_expired(24).await?, 0);
+    app.travel(1.days());
+    assert_eq!(laravel_rust_api_tokens::prune_expired(24).await?, 1);
+    assert_eq!(ada.tokens().await?[0].name, "long");
+
+    Ok(())
+}

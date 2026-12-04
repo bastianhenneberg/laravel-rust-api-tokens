@@ -1,0 +1,301 @@
+# Laravel Rust API Tokens
+
+Programme und Geräte melden sich mit einem Token statt mit einem Passwort an. Jedes Token handelt als sein Inhaber im Rahmen seiner Fähigkeiten, läuft immer ab und lässt sich jederzeit widerrufen.
+
+Persönliche API-Tokens für Anwendungen mit [Laravel for Rust](https://laravel.com/rust/docs), im Sinne der API-Tokens von [Laravel Sanctum](https://laravel.com/docs/sanctum).
+
+Dies ist ein Community-Paket. Es wird nicht von Laravel erstellt, gepflegt oder empfohlen. English: [README.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.md).
+
+```rust,ignore
+use laravel_rust_api_tokens::{ApiTokenGuard, HasApiTokens, RequireAbilities};
+
+let issued = user.create_token("iPhone").abilities(["posts:read"]).await?;
+issued.plain_text_token; // lrt_42_…, nur einmal sichtbar
+
+routing.api(|route| {
+    route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
+        route.get("/posts", posts::index).middleware(RequireAbilities::all(["posts:read"]));
+    });
+});
+```
+
+- **Jedes Token läuft ab.** Nach 90 Tagen, wenn der Inhaber keine andere Laufzeit wählt, nach höchstens 365. Tokens, die nie ablaufen, gibt es nicht.
+- **Erkennbar, wenn es durchsickert.** Tokens sehen aus wie `lrt_42_<Geheimnis><Prüfsumme>`: ein Präfix deiner Wahl, damit Secret-Scanner wissen, wessen Token sie gefunden haben, und eine CRC32-Prüfsumme, mit der sie echte Tokens von ähnlich aussehenden unterscheiden, ohne nachzufragen.
+- **Nichts zu holen in der Datenbank.** Gespeichert wird nur ein SHA-256-Hash des Geheimnisses, verglichen in konstanter Zeit.
+- **Wie RFC 6750 es verlangt.** Das Token kommt im Header `Authorization: Bearer`, nie in der URL. Eine abgewiesene Anfrage bekommt `WWW-Authenticate` mit dem Grund, und jedes abgewiesene Token sieht von außen gleich aus.
+- **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute.
+- **Eine Seite im Aussehen deiner Anwendung.** Mit dem Feature `ui` eine Inertia-Seite, auf der Benutzer ihre eigenen Tokens ausstellen und widerrufen.
+
+## Voraussetzungen
+
+- Rust 1.99 oder neuer
+- `laravel-rust` 0.2 mit einem Datenbanktreiber. Die Tests laufen auf PostgreSQL.
+
+| Feature | Standard | Was es tut |
+| --- | --- | --- |
+| `ui` | nein | Die Seite, auf der Benutzer ihre Tokens verwalten, mit Inertia gerendert, und `laravel api-tokens:ui`. Ohne antworten dieselben Routen mit JSON. |
+
+## 1. Installieren
+
+```sh
+cargo add laravel-rust-api-tokens               # Kern und JSON-Routen
+cargo add laravel-rust-api-tokens --features ui  # mit der Seite
+```
+
+Mit `ui` danach `laravel api-tokens:ui` ausführen: Es schreibt die Seite nach `resources/js` (siehe [Die Seite](#die-seite)).
+
+Die Seite ist aus den [shadcn/ui](https://ui.shadcn.com)-Komponenten deiner Anwendung gebaut: `badge`, `button`, `checkbox`, `dialog`, `field`, `input`, `label` und `radio-group`. Solange eine fehlt, schreibt der Befehl nichts und nennt die fehlenden:
+
+```sh
+npx shadcn@latest add badge button checkbox dialog field input label radio-group
+```
+
+## 2. Provider registrieren
+
+Lege fest, welche Fähigkeiten ein Token bekommen kann, und wähle dein Präfix:
+
+```rust,ignore
+use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
+
+pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
+pub const WRITE_POSTS: Ability = Ability::new("posts:write", "Write posts");
+
+Application::configure()
+    .with_providers(|providers| {
+        providers.add(
+            ApiTokensServiceProvider::new::<User>()
+                .prefix("blog")
+                .abilities(Abilities::new([READ_POSTS, WRITE_POSTS])),
+        );
+    })
+```
+
+| Option | Standard | Was sie tut |
+| --- | --- | --- |
+| `prefix(..)` | `lrt` | Womit jedes Token beginnt: 1 bis 16 Kleinbuchstaben und Ziffern. Eine spätere Änderung beendet kein Token. |
+| `abilities(..)` | keine | Die Fähigkeiten, die ein Token bekommen kann. Ein Label ist der Text oder ein Schlüssel deiner Übersetzungen. |
+| `lifetime_in_days(..)` | 90 | Wie lange ein Token gilt, wenn sein Inhaber keine andere Laufzeit wählt. |
+| `max_lifetime_in_days(..)` | 365 | Wie lange ein Token höchstens gilt. |
+| `max_tokens_per_holder(..)` | 20 | Wie viele gültige Tokens ein Inhaber zugleich haben darf. |
+| `accept_tokens_without_checksum()` | aus | Nur für den Umzug von eigenen Tokens, siehe [Umzug](#umzug). |
+
+Eine Wahl, die keinen Sinn ergibt, etwa eine Laufzeit über der längsten, hält die Anwendung beim Start an.
+
+## 3. Migrieren
+
+```sh
+laravel migrate
+```
+
+Das legt `api_tokens` an.
+
+## 4. Benutzer anbinden
+
+Implementiere `HasApiTokens` für dein Benutzer-Model:
+
+```rust,ignore
+use laravel_rust_api_tokens::{HasApiTokens, USER};
+
+impl HasApiTokens for User {
+    async fn find_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
+        if kind != USER {
+            return Ok(None);
+        }
+        User::query().find(id).await
+    }
+
+    fn token_holder_id(&self) -> i64 {
+        self.id
+    }
+}
+```
+
+Zwei weitere Antworten gibst du, beide ja, solange du nichts anderes sagst: `may_use_tokens`, bei jeder Anfrage gefragt, damit die Tokens eines gesperrten Kontos sofort aufhören; und `may_grant`, ob der Benutzer einem Token eine Fähigkeit geben darf, etwa wenn er die Berechtigung hat, für die sie steht. Ein Token handelt immer als sein Inhaber, mit dessen eigenen Rechten.
+
+Eine andere Art Inhaber, etwa ein Dienstkonto, gibt ein eigenes `holder_kind` zurück; seine Routen nehmen seine Tokens über `ApiTokenGuard<ServiceAccount>` an.
+
+## 5. Was nur deine Anwendung weiß
+
+Welche Routen Tokens annehmen und wann Tokens enden. Setze den Guard vor deine API und die Routen des Pakets dorthin, wo deine angemeldeten Benutzer sind:
+
+```rust,ignore
+use laravel::auth::Authenticate;
+use laravel_rust_api_tokens::{ApiTokenGuard, RequireAbilities};
+
+routing.api(|route| {
+    route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
+        route.get("/posts", posts::index).middleware(RequireAbilities::any(["posts:read", "posts:write"]));
+        route.post("/posts", posts::store).middleware(RequireAbilities::all(["posts:write"]));
+    });
+});
+
+routing.web(|route| {
+    route.prefix("/settings").middleware(Authenticate).group(laravel_rust_api_tokens::routes);
+});
+```
+
+Ein neues Passwort sollte jedes Token beenden. Das Paket kennt deinen Passwortwechsel nicht, also hör in `src/app.rs` darauf:
+
+```rust,ignore
+use laravel::event::Event;
+use laravel::model::Updated;
+
+.with_events(|events, _| {
+    events.listen(async |event: Event<Updated<User>>| {
+        if event.changes.has(User::password) {
+            event.model.revoke_tokens().await?;
+        }
+        Ok::<_, laravel::Error>(())
+    });
+})
+```
+
+Das erfasst `Auth::update_password` und jedes andere Speichern des Passworts. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; lösche sie also mit ihrem Inhaber: `user.revoke_tokens()` oder `revoke_all_of(USER, &ids)`. Plane `api-tokens:prune-expired` täglich ein, um abgelaufene Tokens wegzuräumen.
+
+## 6. Einschalten
+
+Die Routen des Pakets antworten, solange das Feature-Flag `api_tokens` an ist, und das ist es von Anfang an. Schalte es aus, und sie antworten mit 404, während jedes Token weiter funktioniert:
+
+```rust,ignore
+laravel::feature::deactivate(laravel_rust_api_tokens::management).await?;
+```
+
+`laravel_rust_api_tokens::menu()` nennt die Seite des Pakets für dein Menü, mit Label-Schlüssel, Link und Flag.
+
+## Die Seite
+
+Mit dem Feature `ui` kommt die Seite mit dem Crate. Führe `laravel api-tokens:ui` nach der Installation und nach jedem Update aus: Es schreibt sie nach `resources/js/pages/vendor/api-tokens` und `resources/js/vendor/api-tokens`, ersetzt, was eine frühere Version geschrieben hat, und Vite baut sie mit deinen eigenen Seiten. Checke die Dateien ein.
+
+Der Befehl ersetzt und entfernt nur Dateien, die mit seiner Zeile `// Generated by laravel-rust-api-tokens …` beginnen. Eine eigene Datei dort, wo die Seite hinkommt, oder ein symbolischer Link auf dem Weg hält ihn an, bevor er etwas schreibt, mit einer Meldung, die den Pfad nennt.
+
+Damit kein Update unbemerkt bleibt, ergänze einen Test:
+
+```rust,ignore
+#[test]
+fn the_pages_of_the_packages_are_current() {
+    laravel_rust_api_tokens::assert_ui_current("resources/js");
+}
+```
+
+Die Seite importiert die shadcn/ui-Komponenten aus `@/components/ui` und bringt eigenen Seitenkopf und eigene Formularabschnitte mit. Ihre Liste zeichnet die Tabelle deiner Anwendung: Rendere die Seite in `ApiTokensUi` und gib ihr deine Tabelle.
+
+```tsx
+import { ApiTokensUi } from '@/vendor/api-tokens/ui';
+
+<ApiTokensUi DataTable={DataTable}>{page}</ApiTokensUi>
+```
+
+`DataTable` nimmt `ApiTokensTableProps` aus derselben Datei. Die Seite braucht außerdem `react` 19 und `@inertiajs/react` 3.
+
+Ein neues Token wird einmal gezeigt, aus `flash.api_token` (`name`, `plain_text_token`), bis der Benutzer sagt, dass er es hat. Nach einer Änderung schickt das Paket einen Toast, `flash.toast`, dessen `message` ein Schlüssel seiner Texte ist, etwa `api-tokens.created`; die Texte der Toasts allein stehen in `@/vendor/api-tokens/toasts`, klein genug, um sie mit jeder Seite zu laden.
+
+## Tokens benutzen
+
+```rust,ignore
+use laravel_rust_api_tokens::CurrentToken;
+
+pub async fn index(user: Authenticated<User>, token: CurrentToken) -> laravel::Result<Json<Vec<Post>>> {
+    if token.can("posts:write") { /* ... */ }
+    // ...
+}
+
+pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
+    token.0.revoke().await?;
+
+    Ok(NoContent)
+}
+```
+
+`CurrentToken` ist das Token, mit dem die Anfrage kam; `current_token()` fragt überall in der Anfrage danach. Seine Id steht im Kontext der Anfrage als `api_token_id` und erreicht so deine Logs und Jobs in der Warteschlange.
+
+| Die Anfrage | Die Antwort |
+| --- | --- |
+| Kein Token | 401, `WWW-Authenticate: Bearer` |
+| Ein Token, das falsch geformt, unbekannt, falsch, abgelaufen oder widerrufen ist, oder dessen Inhaber fehlt oder keine Tokens benutzen darf | 401, `WWW-Authenticate: Bearer error="invalid_token"` |
+| Ein Token in der URL (`?access_token=`) | 400, `WWW-Authenticate: Bearer error="invalid_request"` |
+| Ein Token ohne eine Fähigkeit, die die Route braucht | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
+| Mehr als 30 falsche Tokens in einer Minute von einer Adresse | 429 |
+
+Ein Token bekommt die Fähigkeiten, die sein Inhaber ihm gibt, oder `*` für alle; `*` darf nur geben, wer jede deklarierte Fähigkeit geben darf. Seine Benutzung wird höchstens einmal pro Minute in `last_used_at` vermerkt; ein Token zu lesen kostet so eine Abfrage für das Token und eine für seinen Inhaber.
+
+## Umzug
+
+Eine Anwendung, die eigene Tokens ausgestellt hat, `<Präfix>_<Id>_<Geheimnis>` mit einem SHA-256-Hash des Geheimnisses, zieht sie nach `api_tokens` um und schaltet `accept_tokens_without_checksum()` ein: Die alten Tokens funktionieren weiter, neue bekommen die Prüfsumme. Das ist eine Hilfe für den Umzug, kein zweites Format: Eine neue Anwendung lässt es aus. Jedes umgezogene Token braucht einen Ablauf; gib Tokens, die keinen hatten, einen, etwa ein Jahr ab dem Umzug, und sag es ihren Inhabern.
+
+## Die Routen
+
+| Methode | Pfad | Mit `ui` | Als JSON |
+| --- | --- | --- | --- |
+| GET | `/api-tokens` | die Seite | die Tokens des Benutzers, neueste zuerst |
+| POST | `/api-tokens` | zurück zur Seite | 201 mit dem Token und `plain_text_token`, `Cache-Control: no-store` |
+| DELETE | `/api-tokens/{api_token}` | zurück zur Seite | 204 |
+| DELETE | `/api-tokens` | zurück zur Seite | 204, jedes Token des Benutzers widerrufen |
+
+`POST` nimmt `name`, `abilities`, `expires_in_days` und `current_password`. Ein Client, der JSON verlangt (`Accept: application/json`), bekommt immer JSON. Fehler kommen als 422 mit den Meldungen je Feld: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` und `LIFETIME_OUT_OF_RANGE`. Das Token eines anderen Benutzers antwortet mit 404.
+
+## Konsole
+
+| Befehl | Was er tut |
+| --- | --- |
+| `laravel api-tokens:issue <holder> <name> [--ability …] [--days …] [--kind …]` | Stellt ein Token aus und zeigt es einmal. |
+| `laravel api-tokens:list <holder> [--kind …]` | Listet die Tokens eines Inhabers. |
+| `laravel api-tokens:revoke <id>` | Widerruft ein Token. |
+| `laravel api-tokens:revoke-all <holder> [--kind …]` | Widerruft jedes Token eines Inhabers. |
+| `laravel api-tokens:prune-expired [--hours 24]` | Löscht Tokens, die vor einer Weile abgelaufen sind. |
+| `laravel api-tokens:ui` | Schreibt die Seite nach `resources/js` (mit `ui`). |
+
+Die Konsole handelt als Betreiber, der jede deklarierte Fähigkeit geben darf, etwa für das Token eines Deployments.
+
+## Ohne Inertia
+
+Lass das Feature `ui` aus: Dieselben Routen antworten einem eigenen Client mit JSON (siehe [Die Routen](#die-routen)), und `create_token`, `tokens` und `revoke` bedienen eigene Seiten.
+
+## Testen
+
+`acting_as` meldet einen Benutzer ohne Token an. Der Guard lässt die Anfrage also durch, aber `CurrentToken` und `RequireAbilities` finden kein Token und antworten mit 401. Teste Token-Routen mit einem echten Token:
+
+```rust,ignore
+let token = user.create_token("test").abilities(["posts:read"]).await?.plain_text_token;
+
+app.get("/api/posts").token(&token).await.assert_ok();
+```
+
+## Übersetzungen
+
+Die Fehler des Pakets sind englische Sätze, die [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) über ihren Text übersetzt. Für `lang/de.json`:
+
+```json
+{
+    "Unauthenticated.": "Nicht angemeldet.",
+    "Send the token in the Authorization header, not in the URL.": "Schicke das Token im Authorization-Header, nicht in der URL.",
+    "The token may not do this.": "Das Token darf das nicht.",
+    "There are as many tokens as allowed. Revoke one first.": "Es gibt schon so viele Tokens wie erlaubt. Widerrufe zuerst eines.",
+    "This ability doesn't exist.": "Diese Fähigkeit gibt es nicht.",
+    "You may not give a token this ability.": "Du darfst einem Token diese Fähigkeit nicht geben.",
+    "Choose a lifetime the application allows.": "Wähle eine Laufzeit, die die Anwendung erlaubt."
+}
+```
+
+## Aktualisieren
+
+Führe nach `cargo update` mit `ui` `laravel api-tokens:ui` aus, damit die Seite in `resources/js` zur neuen Version passt; `assert_ui_current` schlägt fehl, bis du es tust.
+
+## Grenzen
+
+- **Keine Cookies.** Tokens sind für Programme und Geräte; eine eigene Single-Page-Anwendung meldet sich über die Session an.
+- **Eine Art Inhaber je Guard.** Eine Route nimmt die Tokens einer Art Inhaber an.
+
+## Entwickeln
+
+```sh
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --all-features --locked             # braucht PostgreSQL unter DATABASE_URL
+cargo test --no-default-features --locked      # nur der Kern
+cargo deny check
+scripts/rust-like-ci.sh                        # die Rust-Jobs der CI mit deren Rust-Version, in Docker, mit eigenem PostgreSQL
+npm ci && npm run types:check && npm run check && npm test   # die Seite, gegen Platzhalter für shadcn/ui
+```
+
+## Lizenz
+
+MIT. Siehe `LICENSE`.
