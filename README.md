@@ -118,7 +118,7 @@ impl HasApiTokens for User {
 
 Two more answers are yours, both yes unless you say otherwise: `may_use_tokens`, asked on every request, so a deactivated account's tokens stop at once; and `may_grant`, whether the user may give a token an ability, such as when they hold the permission it stands for. A token always acts as its holder, with the holder's own rights.
 
-Another kind of holder, such as a service account, sets a `KIND` of its own; its routes take its tokens through `ApiTokenGuard<ServiceAccount>`.
+Another kind of holder, such as a service account, returns a `holder_kind` of its own; its routes take its tokens through `ApiTokenGuard<ServiceAccount>`.
 
 ## 5. What only your application knows
 
@@ -156,7 +156,7 @@ use laravel::model::Updated;
 })
 ```
 
-This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so delete them with their holder too: `user.revoke_tokens()` or `User::revoke_tokens_of(&ids)`. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired.
+This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so delete them with their holder too: `user.revoke_tokens()` or `User::revoke_tokens_of(USER, &ids)`. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired.
 
 ## 6. Switch it on
 
@@ -222,7 +222,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | More than 30 failed tokens a minute from one address | 429 |
 
-Abilities are constants, so routes, checks and code that issues tokens name them by type: a misspelt ability doesn't compile, and `Ability::new` refuses a name that isn't 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-` while building. What arrives as text, from the form, a JSON client or the console, goes through `abilities_named` and must be declared. A route needing an ability the provider isn't given answers 500 naming it, instead of locking the route for every token. A token gets the abilities its holder gives it, or every ability with `every_ability()` (stored as `*`), which only a holder who may give every declared ability may give. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its holder, and one read of the failed-attempts limit from the cache.
+Abilities are constants, so routes, checks and code that issues tokens name them by type: a misspelt ability doesn't compile, and `Ability::new` refuses a name that isn't 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-` while building. What arrives as text, from the form, a JSON client or the console, goes through `abilities_named` and must be declared. A route needing an ability the provider isn't given fails with 500, naming the ability in the log (and, in debug mode, on the error page) instead of locking the route for every token. A token gets the abilities its holder gives it, or every ability with `every_ability()` (stored as `*`), which only a holder who may give every declared ability may give. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its holder, and one read of the failed-attempts limit from the cache.
 
 ## Moving over
 

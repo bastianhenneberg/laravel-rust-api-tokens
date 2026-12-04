@@ -29,7 +29,7 @@ pub const USER: &str = "user";
 ///
 /// Tokens keep their holder's kind and key, not a foreign key, so nothing deletes them along with a holder: revoke
 /// them where holders are deleted, with [`revoke_tokens`](HasApiTokens::revoke_tokens) or
-/// [`revoke_all_of`](crate::revoke_all_of).
+/// [`revoke_tokens_of`](HasApiTokens::revoke_tokens_of).
 pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// The type of its key: `u64` in an application from `laravel new --rust`, `i64` where the models say so. Tokens
     /// store it as a signed 64-bit `holder_id`; a key that doesn't fit there can't hold a token.
@@ -38,13 +38,11 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// The holder stored as `kind` under `id`, if there still is one. `None` for a kind that isn't this type's.
     fn find_token_holder(kind: &str, id: Self::Key) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
 
-    /// What kind of holder this type is, stored with its tokens: [`USER`] unless the application has more than one
-    /// kind. At most 32 characters, the length of the column.
-    const KIND: &'static str = USER;
-
-    /// What kind of holder this one is: [`KIND`](Self::KIND), unless one type stands for several kinds.
+    /// What kind of holder this is, stored with its tokens: [`USER`] unless the application has more than one kind,
+    /// such as an enum of users and service accounts that answers per holder. At most 32 characters, the length of
+    /// the column. It is the only place the kind is decided.
     fn holder_kind(&self) -> &'static str {
-        Self::KIND
+        USER
     }
 
     /// Its key among holders of its kind, such as `users.id`.
@@ -90,16 +88,17 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
         async move { crate::revoke_all_of(kind, &[id?]).await }
     }
 
-    /// Revokes every token of the holders of this type with these keys, such as when they are deleted. Returns how
-    /// many there were. A key beyond a signed 64-bit integer holds no token.
+    /// Revokes every token of the holders of `kind` with these keys, such as when they are deleted, without loading
+    /// them. Returns how many there were. A key beyond a signed 64-bit integer holds no token.
     ///
     /// ```ignore
-    /// User::revoke_tokens_of(&deleted_ids).await?;
+    /// User::revoke_tokens_of(USER, &deleted_ids).await?;
     /// ```
-    fn revoke_tokens_of(ids: &[Self::Key]) -> impl Future<Output = laravel::Result<u64>> + Send {
+    fn revoke_tokens_of(kind: &str, ids: &[Self::Key]) -> impl Future<Output = laravel::Result<u64>> + Send {
+        let kind = kind.to_owned();
         let ids: Vec<i64> = ids.iter().filter_map(|id| (*id).try_into().ok()).collect();
 
-        async move { crate::revoke_all_of(Self::KIND, &ids).await }
+        async move { crate::revoke_all_of(&kind, &ids).await }
     }
 }
 
@@ -108,5 +107,5 @@ pub(crate) fn stored_key(holder: &impl HasApiTokens) -> laravel::Result<i64> {
     holder
         .token_holder_id()
         .try_into()
-        .map_err(|_too_large| laravel::abort_with(500, "A token holder's key must fit a signed 64-bit integer."))
+        .map_err(|_too_large| laravel::Error::msg("A token holder's key must fit a signed 64-bit integer."))
 }

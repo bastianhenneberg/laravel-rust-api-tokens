@@ -19,8 +19,9 @@ use crate::settings::Settings;
 ///
 /// A token without them gets `403` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` (RFC 6750
 /// §3.1), naming what the route needs. A request let in without a token, such as by `acting_as` in a test, gets
-/// `401`: it has no abilities to show. An ability the application doesn't declare to the provider answers `500`
-/// naming it, so a forgotten declaration shows at the first request instead of locking the route for every token.
+/// `401`: it has no abilities to show. An ability the application doesn't declare to the provider fails the request
+/// with `500`, its name in the log and, in debug mode, on the error page, so a forgotten declaration shows at the
+/// first request instead of locking the route for every token.
 #[derive(Debug, Clone)]
 pub struct RequireAbilities {
     abilities: Vec<Ability>,
@@ -61,13 +62,10 @@ impl RequireAbilities {
             .iter()
             .find(|ability| settings.abilities.find(ability.name()).is_none())
         {
-            Some(undeclared) => Err(laravel::abort_with(
-                500,
-                format!(
-                    "A route needs the ability `{}`, which isn't among the abilities given to ApiTokensServiceProvider.",
-                    undeclared.name()
-                ),
-            )),
+            Some(undeclared) => Err(laravel::Error::msg(format!(
+                "A route needs the ability `{}`, which isn't among the abilities given to ApiTokensServiceProvider.",
+                undeclared.name()
+            ))),
             None => Ok(()),
         }
     }

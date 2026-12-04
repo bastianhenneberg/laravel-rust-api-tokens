@@ -8,7 +8,7 @@ use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use laravel_rust_api_tokens::{
     ABILITY_NOT_GRANTABLE, Ability, ApiToken, HasApiTokens, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS, UNKNOWN_ABILITY,
-    revoke_all_of,
+    USER,
 };
 use robot::Robot;
 
@@ -156,12 +156,29 @@ async fn tokens_belong_to_a_kind_of_holder(_app: Application) -> laravel::Result
     assert_eq!(ada.tokens().await?.len(), 1);
     assert_eq!(robot.tokens().await?[0].holder_type, "robot");
 
-    assert_eq!(Robot::revoke_tokens_of(&[u64::MAX]).await?, 0);
-    assert_eq!(Robot::revoke_tokens_of(&[]).await?, 0);
-    assert_eq!(revoke_all_of("robot", &[]).await?, 0);
-    assert_eq!(Robot::revoke_tokens_of(&[robot.0]).await?, 1);
+    assert_eq!(Robot::revoke_tokens_of("robot", &[u64::MAX]).await?, 0);
+    assert_eq!(Robot::revoke_tokens_of("robot", &[]).await?, 0);
+    assert_eq!(Robot::revoke_tokens_of("robot", &[robot.0]).await?, 1);
     assert!(robot.tokens().await?.is_empty());
     assert_eq!(ada.tokens().await?.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn two_kinds_of_holder_with_the_same_id_keep_their_own_tokens(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let robot = Robot::numbered(ada.id);
+    ada.create_token("ada's").await?;
+    robot.create_token("robot's").await?;
+
+    assert_eq!(robot.revoke_tokens().await?, 1);
+    assert_eq!(ada.tokens().await?[0].name, "ada's");
+
+    robot.create_token("robot's").await?;
+    assert_eq!(User::revoke_tokens_of(USER, &[ada.id]).await?, 1);
+    assert_eq!(robot.tokens().await?[0].name, "robot's");
+    assert!(ada.tokens().await?.is_empty());
 
     Ok(())
 }

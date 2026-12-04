@@ -118,7 +118,7 @@ impl HasApiTokens for User {
 
 Zwei weitere Antworten gibst du, beide ja, solange du nichts anderes sagst: `may_use_tokens`, bei jeder Anfrage gefragt, damit die Tokens eines gesperrten Kontos sofort aufhören; und `may_grant`, ob der Benutzer einem Token eine Fähigkeit geben darf, etwa wenn er die Berechtigung hat, für die sie steht. Ein Token handelt immer als sein Inhaber, mit dessen eigenen Rechten.
 
-Eine andere Art Inhaber, etwa ein Dienstkonto, setzt ein eigenes `KIND`; seine Routen nehmen seine Tokens über `ApiTokenGuard<ServiceAccount>` an.
+Eine andere Art Inhaber, etwa ein Dienstkonto, gibt ein eigenes `holder_kind` zurück; seine Routen nehmen seine Tokens über `ApiTokenGuard<ServiceAccount>` an.
 
 ## 5. Was nur deine Anwendung weiß
 
@@ -156,7 +156,7 @@ use laravel::model::Updated;
 })
 ```
 
-Das erfasst `Auth::update_password` und jedes andere Speichern des Passworts. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; lösche sie also mit ihrem Inhaber: `user.revoke_tokens()` oder `User::revoke_tokens_of(&ids)`. Plane `api-tokens:prune-expired` täglich ein, um abgelaufene Tokens wegzuräumen.
+Das erfasst `Auth::update_password` und jedes andere Speichern des Passworts. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; lösche sie also mit ihrem Inhaber: `user.revoke_tokens()` oder `User::revoke_tokens_of(USER, &ids)`. Plane `api-tokens:prune-expired` täglich ein, um abgelaufene Tokens wegzuräumen.
 
 ## 6. Einschalten
 
@@ -222,7 +222,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | Ein Token ohne eine Fähigkeit, die die Route braucht | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | Mehr als 30 falsche Tokens in einer Minute von einer Adresse | 429 |
 
-Fähigkeiten sind Konstanten, also nennen Routen, Prüfungen und Code, der Tokens ausstellt, sie über ihren Typ: Eine falsch geschriebene Fähigkeit kompiliert nicht, und `Ability::new` lehnt schon beim Bauen einen Namen ab, der nicht aus 1 bis 64 Kleinbuchstaben, Ziffern und `:`, `.`, `_` oder `-` besteht. Was als Text ankommt, aus dem Formular, von einem JSON-Client oder der Konsole, geht über `abilities_named` und muss deklariert sein. Eine Route, die eine Fähigkeit braucht, die der Provider nicht kennt, antwortet mit 500 und nennt sie, statt die Route still für jedes Token zu sperren. Ein Token bekommt die Fähigkeiten, die sein Inhaber ihm gibt, oder mit `every_ability()` alle (gespeichert als `*`); das darf nur geben, wer jede deklarierte Fähigkeit geben darf. Seine Benutzung wird höchstens einmal pro Minute in `last_used_at` vermerkt; ein Token zu lesen kostet so eine Abfrage für das Token, eine für seinen Inhaber und ein Lesen der Fehlversuch-Grenze aus dem Cache.
+Fähigkeiten sind Konstanten, also nennen Routen, Prüfungen und Code, der Tokens ausstellt, sie über ihren Typ: Eine falsch geschriebene Fähigkeit kompiliert nicht, und `Ability::new` lehnt schon beim Bauen einen Namen ab, der nicht aus 1 bis 64 Kleinbuchstaben, Ziffern und `:`, `.`, `_` oder `-` besteht. Was als Text ankommt, aus dem Formular, von einem JSON-Client oder der Konsole, geht über `abilities_named` und muss deklariert sein. Eine Route, die eine Fähigkeit braucht, die der Provider nicht kennt, scheitert mit 500 und nennt sie im Log (im Debug-Modus auch auf der Fehlerseite), statt die Route still für jedes Token zu sperren. Ein Token bekommt die Fähigkeiten, die sein Inhaber ihm gibt, oder mit `every_ability()` alle (gespeichert als `*`); das darf nur geben, wer jede deklarierte Fähigkeit geben darf. Seine Benutzung wird höchstens einmal pro Minute in `last_used_at` vermerkt; ein Token zu lesen kostet so eine Abfrage für das Token, eine für seinen Inhaber und ein Lesen der Fehlversuch-Grenze aus dem Cache.
 
 ## Umzug
 

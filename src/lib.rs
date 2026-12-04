@@ -186,13 +186,7 @@ pub fn routes(route: &mut Router) {
 }
 
 /// Revokes every token of the holders of `kind` with these stored keys. Returns how many there were.
-///
-/// For a type that stands for several kinds; for one type, [`HasApiTokens::revoke_tokens_of`] takes its own keys.
-///
-/// # Errors
-///
-/// When the tokens can't be deleted.
-pub async fn revoke_all_of(kind: &str, ids: &[i64]) -> laravel::Result<u64> {
+pub(crate) async fn revoke_all_of(kind: &str, ids: &[i64]) -> laravel::Result<u64> {
     if ids.is_empty() {
         return Ok(0);
     }

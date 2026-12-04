@@ -17,10 +17,12 @@ impl Robot {
 impl HasApiTokens for Robot {
     type Key = u64;
 
-    const KIND: &'static str = "robot";
-
     fn find_token_holder(kind: &str, id: u64) -> impl Future<Output = laravel::Result<Option<Self>>> + Send {
         std::future::ready(Ok((kind == "robot").then_some(Robot(id))))
+    }
+
+    fn holder_kind(&self) -> &'static str {
+        "robot"
     }
 
     fn token_holder_id(&self) -> u64 {

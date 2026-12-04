@@ -110,3 +110,25 @@ async fn can_and_cant_say_what_a_token_may_do(_app: Application) -> laravel::Res
 
     Ok(())
 }
+
+/// The application as it runs in production.
+fn without_debug() -> Application {
+    common::configure(common::provider())
+        .with_envs([("APP_DEBUG", "false")])
+        .create()
+}
+
+#[laravel::test(app = without_debug)]
+async fn outside_debug_mode_the_undeclared_ability_stays_in_the_log(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
+    let token = ada.create_token("app").every_ability().await?.plain_text_token;
+
+    app.delete("/api/posts")
+        .token(&token)
+        .await
+        .assert_status(500)
+        .assert_dont_see("posts:delete");
+
+    Ok(())
+}
