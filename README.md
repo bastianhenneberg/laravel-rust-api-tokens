@@ -310,7 +310,7 @@ app.get("/api/posts").token(&token).await.assert_ok();
 
 ## Translations
 
-The package's errors are English sentences, which [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) translates by their text. `MESSAGES` lists every one of them by the name of its constant, so your translations can take the list instead of a copy, and a test of yours notices a message an update adds. The German ones are in [README.de.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.de.md#übersetzungen).
+The package's errors are English sentences, which [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) translates by their text. `MESSAGES` lists every one of them by a name with the package's prefix, such as `api_tokens_too_many_tokens`, so your translations can take the list instead of a copy, and a test of yours notices a message an update adds. The German ones are in [README.de.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.de.md#übersetzungen).
 
 ## Updating
 

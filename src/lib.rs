@@ -52,20 +52,21 @@ pub use token::ApiToken;
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
 
-/// Every message the package answers with, by the name of its constant.
+/// Every message the package answers with, by its name: `api_tokens_` and its constant's name in lowercase, such
+/// as `api_tokens_too_many_tokens`, so it can't collide with another package's in the application's translations.
 ///
 /// They are the errors of the guard, the middleware and issuing, as English sentences. An application translates
 /// them by their text, such as by handing this list to its translations, so a new message in an update is never
 /// missed.
 pub const MESSAGES: &[(&str, &str)] = &[
-    ("UNAUTHENTICATED", UNAUTHENTICATED),
-    ("TOKEN_IN_URL", TOKEN_IN_URL),
-    ("SEVERAL_TOKENS", SEVERAL_TOKENS),
-    ("MISSING_ABILITY", MISSING_ABILITY),
-    ("TOO_MANY_TOKENS", TOO_MANY_TOKENS),
-    ("UNKNOWN_ABILITY", UNKNOWN_ABILITY),
-    ("ABILITY_NOT_GRANTABLE", ABILITY_NOT_GRANTABLE),
-    ("LIFETIME_OUT_OF_RANGE", LIFETIME_OUT_OF_RANGE),
+    ("api_tokens_unauthenticated", UNAUTHENTICATED),
+    ("api_tokens_token_in_url", TOKEN_IN_URL),
+    ("api_tokens_several_tokens", SEVERAL_TOKENS),
+    ("api_tokens_missing_ability", MISSING_ABILITY),
+    ("api_tokens_too_many_tokens", TOO_MANY_TOKENS),
+    ("api_tokens_unknown_ability", UNKNOWN_ABILITY),
+    ("api_tokens_ability_not_grantable", ABILITY_NOT_GRANTABLE),
+    ("api_tokens_lifetime_out_of_range", LIFETIME_OUT_OF_RANGE),
 ];
 
 use crate::acting::Holders;

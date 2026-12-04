@@ -16,7 +16,7 @@ First release. The tokens grew inside laravel-rust-mcp-access and moved into a p
 - `ApiTokenGuard` for `Authenticate::via`, answering as RFC 6750 asks: `WWW-Authenticate` with the reason, a token in the URL or a second `Authorization` header refused, every rejected token alike, 30 failed tokens a minute per address. `CurrentToken`, `current_token()` and `api_token_id` in the request's context.
 - Abilities as `Ability` constants, checked as the application builds: `ApiToken::can`/`cant` and `RequireAbilities` take them, so a misspelt ability doesn't compile, and `Ability::new` refuses a misshapen name. A name declared twice stops the application when it boots; a route needing an ability the provider isn't given fails with 500 and names it in the log.
 - `RequireAbilities` middleware with `all` and `any`, answering 403 with `insufficient_scope`.
-- `MESSAGES`, every message the package answers with by the name of its constant, for the application's translations.
+- `MESSAGES`, every message the package answers with by a name with the package's prefix (`api_tokens_too_many_tokens`), for the application's translations.
 - Routes for the signed-in user's tokens that answer JSON, and with the `ui` feature an Inertia page, written into the application with `laravel api-tokens:ui` and checked with `assert_ui_current`. Issuing asks for the password, 6 attempts a minute. The wording of the toasts is in `vendor/api-tokens/toasts.ts` of its own, to load with every page.
 - The feature flag `api_tokens` (`management`) for the routes; tokens keep working while it is off.
 - Console commands: `api-tokens:issue`, `api-tokens:list`, `api-tokens:revoke`, `api-tokens:revoke-all` and `api-tokens:prune-expired`.

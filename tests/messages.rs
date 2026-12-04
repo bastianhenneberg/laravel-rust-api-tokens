@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use laravel_rust_api_tokens::MESSAGES;
 
 #[laravel::test]
-fn every_message_constant_is_listed_once_under_its_own_name() {
+fn every_message_constant_is_listed_once_under_a_name_with_the_package_prefix() {
     let mut declared = BTreeSet::new();
     for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))
         .into_iter()
@@ -18,7 +18,10 @@ fn every_message_constant_is_listed_once_under_its_own_name() {
                 && let Some((name, text)) = rest.split_once(": &str = \"")
                 && name != "USER"
             {
-                declared.insert((name.to_owned(), text.trim_end_matches("\";").replace("\\'", "'")));
+                declared.insert((
+                    format!("api_tokens_{}", name.to_lowercase()),
+                    text.trim_end_matches("\";").replace("\\'", "'"),
+                ));
             }
         }
     }

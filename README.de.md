@@ -310,7 +310,7 @@ app.get("/api/posts").token(&token).await.assert_ok();
 
 ## Übersetzungen
 
-Die Fehler des Pakets sind englische Sätze, die [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) über ihren Text übersetzt. `MESSAGES` listet jeden davon unter dem Namen seiner Konstante, damit deine Übersetzungen die Liste übernehmen statt einer Kopie und ein Test von dir eine Meldung bemerkt, die ein Update dazubringt. Für `lang/de.json`:
+Die Fehler des Pakets sind englische Sätze, die [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) über ihren Text übersetzt. `MESSAGES` listet jeden davon unter einem Namen mit dem Präfix des Pakets, etwa `api_tokens_too_many_tokens`, damit deine Übersetzungen die Liste übernehmen statt einer Kopie und ein Test von dir eine Meldung bemerkt, die ein Update dazubringt. Für `lang/de.json`:
 
 ```json
 {
