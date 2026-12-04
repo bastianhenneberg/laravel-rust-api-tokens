@@ -52,8 +52,10 @@ pub use token::ApiToken;
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
 
-/// Every message the package answers with, by its name: `api_tokens_` and its constant's name in lowercase, such
-/// as `api_tokens_too_many_tokens`, so it can't collide with another package's in the application's translations.
+/// Every message the package answers with, by a name with the package's prefix.
+///
+/// A name is `api_tokens_` and its constant's name in lowercase, such as `api_tokens_too_many_tokens`, so it can't
+/// collide with another package's in the application's translations.
 ///
 /// They are the errors of the guard, the middleware and issuing, as English sentences. An application translates
 /// them by their text, such as by handing this list to its translations, so a new message in an update is never
