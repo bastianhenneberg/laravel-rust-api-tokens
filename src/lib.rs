@@ -57,7 +57,7 @@ pub use ui::assert_ui_current;
 /// They are the errors of the guard, the middleware and issuing, as English sentences. An application translates
 /// them by their text, such as by handing this list to its translations, so a new message in an update is never
 /// missed.
-pub const MESSAGES: [(&str, &str); 8] = [
+pub const MESSAGES: &[(&str, &str)] = &[
     ("UNAUTHENTICATED", UNAUTHENTICATED),
     ("TOKEN_IN_URL", TOKEN_IN_URL),
     ("SEVERAL_TOKENS", SEVERAL_TOKENS),
