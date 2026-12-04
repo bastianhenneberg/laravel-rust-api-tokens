@@ -185,21 +185,21 @@ pub fn routes(route: &mut Router) {
     });
 }
 
-/// Revokes every token of the holders of `kind` with these keys, such as when they are deleted. Returns how many
-/// there were. A key beyond a signed 64-bit integer holds no token.
+/// Revokes every token of the holders of `kind` with these stored keys. Returns how many there were.
+///
+/// For a type that stands for several kinds; for one type, [`HasApiTokens::revoke_tokens_of`] takes its own keys.
 ///
 /// # Errors
 ///
 /// When the tokens can't be deleted.
-pub async fn revoke_all_of<K: Copy + TryInto<i64>>(kind: &str, ids: &[K]) -> laravel::Result<u64> {
-    let ids: Vec<i64> = ids.iter().filter_map(|id| (*id).try_into().ok()).collect();
+pub async fn revoke_all_of(kind: &str, ids: &[i64]) -> laravel::Result<u64> {
     if ids.is_empty() {
         return Ok(0);
     }
 
     ApiToken::query()
         .filter(ApiToken::holder_type.eq(kind))
-        .filter(ApiToken::holder_id.is_in(ids))
+        .filter(ApiToken::holder_id.is_in(ids.to_vec()))
         .delete()
         .await
 }

@@ -156,9 +156,10 @@ async fn tokens_belong_to_a_kind_of_holder(_app: Application) -> laravel::Result
     assert_eq!(ada.tokens().await?.len(), 1);
     assert_eq!(robot.tokens().await?[0].holder_type, "robot");
 
-    assert_eq!(revoke_all_of("robot", &[u64::MAX]).await?, 0);
-    assert_eq!(revoke_all_of::<i64>("robot", &[]).await?, 0);
-    assert_eq!(revoke_all_of("robot", &[robot.0]).await?, 1);
+    assert_eq!(Robot::revoke_tokens_of(&[u64::MAX]).await?, 0);
+    assert_eq!(Robot::revoke_tokens_of(&[]).await?, 0);
+    assert_eq!(revoke_all_of("robot", &[]).await?, 0);
+    assert_eq!(Robot::revoke_tokens_of(&[robot.0]).await?, 1);
     assert!(robot.tokens().await?.is_empty());
     assert_eq!(ada.tokens().await?.len(), 1);
 

@@ -38,10 +38,13 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// The holder stored as `kind` under `id`, if there still is one. `None` for a kind that isn't this type's.
     fn find_token_holder(kind: &str, id: Self::Key) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
 
-    /// What kind of holder this is, stored with its tokens: [`USER`] unless the application has more than one kind.
-    /// At most 32 characters, the length of the column.
+    /// What kind of holder this type is, stored with its tokens: [`USER`] unless the application has more than one
+    /// kind. At most 32 characters, the length of the column.
+    const KIND: &'static str = USER;
+
+    /// What kind of holder this one is: [`KIND`](Self::KIND), unless one type stands for several kinds.
     fn holder_kind(&self) -> &'static str {
-        USER
+        Self::KIND
     }
 
     /// Its key among holders of its kind, such as `users.id`.
@@ -85,6 +88,18 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
         let (kind, id) = (self.holder_kind(), stored_key(self));
 
         async move { crate::revoke_all_of(kind, &[id?]).await }
+    }
+
+    /// Revokes every token of the holders of this type with these keys, such as when they are deleted. Returns how
+    /// many there were. A key beyond a signed 64-bit integer holds no token.
+    ///
+    /// ```ignore
+    /// User::revoke_tokens_of(&deleted_ids).await?;
+    /// ```
+    fn revoke_tokens_of(ids: &[Self::Key]) -> impl Future<Output = laravel::Result<u64>> + Send {
+        let ids: Vec<i64> = ids.iter().filter_map(|id| (*id).try_into().ok()).collect();
+
+        async move { crate::revoke_all_of(Self::KIND, &ids).await }
     }
 }
 

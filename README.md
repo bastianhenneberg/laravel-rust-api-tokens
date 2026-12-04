@@ -118,7 +118,7 @@ impl HasApiTokens for User {
 
 Two more answers are yours, both yes unless you say otherwise: `may_use_tokens`, asked on every request, so a deactivated account's tokens stop at once; and `may_grant`, whether the user may give a token an ability, such as when they hold the permission it stands for. A token always acts as its holder, with the holder's own rights.
 
-Another kind of holder, such as a service account, returns a `holder_kind` of its own; its routes take its tokens through `ApiTokenGuard<ServiceAccount>`.
+Another kind of holder, such as a service account, sets a `KIND` of its own; its routes take its tokens through `ApiTokenGuard<ServiceAccount>`.
 
 ## 5. What only your application knows
 
@@ -156,7 +156,7 @@ use laravel::model::Updated;
 })
 ```
 
-This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so delete them with their holder too: `user.revoke_tokens()` or `revoke_all_of(USER, &ids)`. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired.
+This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so delete them with their holder too: `user.revoke_tokens()` or `User::revoke_tokens_of(&ids)`. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired.
 
 ## 6. Switch it on
 
@@ -272,13 +272,19 @@ pub async fn index(auth: Auth<User>) -> laravel::Result<View> {
 }
 
 // `NewToken` asks for the user's password, as the package's own route does.
-pub async fn store(auth: Auth<User>, input: ValidRequest<NewToken>) -> laravel::Result<View> {
+pub async fn store(auth: Auth<User>, input: ValidRequest<NewToken>) -> laravel::Result<Response> {
     let me = auth.user().await?.or_abort(401)?;
     let (form, _) = input.into_parts();
-    let issued = me.create_token(form.name).abilities_named(form.abilities.unwrap_or_default()).await?;
+    let mut pending = me.create_token(form.name).abilities_named(form.abilities.unwrap_or_default());
+    if let Some(days) = form.expires_in_days {
+        pending = pending.expires_in_days(days);
+    }
+    let issued = pending.await?;
 
-    // The only time the whole token is shown.
-    Ok(view("api_tokens.created", data! { plain_text_token => issued.plain_text_token }))
+    // The only time the whole token is shown, so no cache may keep the page.
+    Ok(view("api_tokens.created", data! { plain_text_token => issued.plain_text_token })
+        .into_response()
+        .with_header("cache-control", "no-store"))
 }
 
 pub async fn destroy(auth: Auth<User>, api_token: ApiToken) -> laravel::Result<Redirect> {
