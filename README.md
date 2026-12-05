@@ -230,7 +230,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | More than 30 failed tokens a minute from one address | 429 |
 
-The limit of 30 failed tokens a minute counts per address, as `request.ip()` gives it. Every token takes its place in the limit before it is looked up, and a working one gives it back, so only failures stay counted and over the limit nothing is looked up. An address over the limit gets 429 for every token, working ones too, and so do tokens beyond the 30th that arrive from one address at the very same moment. Behind a load balancer or another proxy, tell the framework which proxies to trust, or every client shares the proxy's address and 30 broken tokens from anyone lock out everyone:
+The limit of 30 failed tokens a minute counts per address, as `request.ip()` gives it. Every token takes its place in the limit before it is looked up, and a working one gives it back, so only failures stay counted and over the limit nothing is looked up. An address over the limit gets 429 for every token, working ones too. As a token holds its place until its lookup ends, at most 30 tokens from one address are looked up at once: more at the same moment get 429 as well, working ones included, so a client sending requests in parallel keeps them below 30. Behind a load balancer or another proxy, tell the framework which proxies to trust, or every client shares the proxy's address and 30 broken tokens from anyone lock out everyone:
 
 ```rust,ignore
 .with_middleware(|middleware, _| {
