@@ -16,7 +16,7 @@ All notable changes to this project are documented here. The format follows
 
 - `stored_holder_id`, a holder's key as its tokens store it in `holder_id`, such as for a log of what a token did, failing for a key that doesn't fit a signed 64-bit integer as issuing does.
 
-## 0.1.2 – unreleased
+## 0.1.2 – 2026-12-05
 
 ### Security
 
