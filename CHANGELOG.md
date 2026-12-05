@@ -21,7 +21,7 @@ All notable changes to this project are documented here. The format follows
 ### Security
 
 - `current_token()` and `CurrentToken` answer only for the request a token let in. They read the token's id from the request's context, which a queued job starts with, so in a job dispatched from such a request they still named the token, and any code writing `api_token_id` into the context decided what they held. Now the token is kept with the request alone: in a job they find none. `api_token_id` stays in the context for the log lines.
-- The limit on a holder's working tokens holds when several are issued at the same moment. Counting and storing now run in one transaction under a lock for the holder: an advisory lock on PostgreSQL, a lock on the holder's tokens and the gap after them on MySQL and MariaDB (with the default isolation level, `REPEATABLE READ`); SQLite writes one transaction at a time. Before, two at once could both count one below the limit and both be stored.
+- The limit on a holder's working tokens holds when several are issued at the same moment. Counting and storing now run in one transaction under a lock for the holder: an advisory lock on PostgreSQL (with its default isolation level, `READ COMMITTED`; under `REPEATABLE READ` the count reads from before the lock and more get through, under `SERIALIZABLE` issuing at the same moment fails with a server error), a lock on the holder's tokens and the gap after them on MySQL and MariaDB (with the default isolation level, `REPEATABLE READ`); SQLite writes one transaction at a time. Before, two at once could both count one below the limit and both be stored.
 
 ### Changed
 
