@@ -21,11 +21,27 @@ pub(crate) const EVERY_ABILITY: &str = "*";
 ///
 /// pub const READ_POSTS: Ability = Ability::new("Posts read", "Read posts");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+///
+/// Two abilities are the same when their names are, whatever their labels say: the name is what a token stores.
+#[derive(Debug, Clone, Copy, Serialize)]
 pub struct Ability {
     pub(crate) name: &'static str,
     pub(crate) label: &'static str,
     pub(crate) preselected: bool,
+}
+
+impl PartialEq for Ability {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for Ability {}
+
+impl std::hash::Hash for Ability {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.name.hash(state);
+    }
 }
 
 /// The longest name of an ability.
@@ -135,11 +151,7 @@ impl Abilities {
         self.abilities
             .iter()
             .enumerate()
-            .find(|(index, ability)| {
-                self.abilities[..*index]
-                    .iter()
-                    .any(|earlier| earlier.name == ability.name)
-            })
+            .find(|(index, ability)| self.abilities[..*index].iter().any(|earlier| earlier == *ability))
             .map(|(_, ability)| ability.name)
     }
 }
@@ -156,6 +168,19 @@ mod tests {
         for name in ["", "*", "Posts:read", "posts read", "posts/read", "ä", &"a".repeat(65)] {
             assert!(!is_name(name), "{name:?}");
         }
+    }
+
+    #[test]
+    fn abilities_are_the_same_when_their_names_are() {
+        use std::collections::HashSet;
+
+        let read = Ability::new("posts:read", "Read posts");
+        let relabelled = Ability::new("posts:read", "Read the posts").preselected();
+        let write = Ability::new("posts:write", "Write posts");
+
+        assert_eq!(read, relabelled);
+        assert_ne!(read, write);
+        assert_eq!(HashSet::from([read, relabelled, write]).len(), 2);
     }
 
     #[test]

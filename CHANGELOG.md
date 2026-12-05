@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.0 – unreleased
+
+### Changed (breaking)
+
+- `NewAccessToken::plain_text_token` is a `PlainTextToken` instead of a `String`. It has no `Display` and no `Serialize`, and its debug output is `PlainTextToken([redacted])`, so the whole token reaches a log line, a page or JSON only where the code asks for it. Call `expose()` where you show it or hand it to a client: `issued.plain_text_token.expose()`, or `.expose().to_owned()` for a `String` of your own.
+- Two `Ability` values are equal, and hash alike, when their names are, whatever their labels or `preselected` say: the name is what a token stores. Compare abilities with `==` instead of comparing their names; a `HashSet` of abilities holds each name once.
+
+### Added
+
+- `stored_holder_id`, a holder's key as its tokens store it in `holder_id`, such as for a log of what a token did, failing for a key that doesn't fit a signed 64-bit integer as issuing does.
+
 ## 0.1.2 – unreleased
 
 ### Security

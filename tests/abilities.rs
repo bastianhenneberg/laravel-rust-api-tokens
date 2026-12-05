@@ -65,7 +65,10 @@ async fn a_token_with_every_ability_opens_every_route(app: Application) -> larav
 
     assert!(token.token.can(Ability::new("anything:at-all", "Anything")));
     assert!(token.token.has_every_ability());
-    app.post("/api/posts").token(&token.plain_text_token).await.assert_ok();
+    app.post("/api/posts")
+        .token(token.plain_text_token.expose())
+        .await
+        .assert_ok();
 
     Ok(())
 }
@@ -87,7 +90,13 @@ async fn a_route_needing_abilities_asks_a_request_without_a_token_for_one(app: A
 async fn a_route_needing_an_ability_the_application_doesnt_declare_says_so(app: Application) -> laravel::Result<()> {
     let mut ada = User::named("Ada").await?;
     update!(ada { is_admin: true }).await?;
-    let token = ada.create_token("app").every_ability().await?.plain_text_token;
+    let token = ada
+        .create_token("app")
+        .every_ability()
+        .await?
+        .plain_text_token
+        .expose()
+        .to_owned();
 
     app.delete("/api/posts")
         .token(&token)
@@ -122,7 +131,13 @@ fn without_debug() -> Application {
 async fn outside_debug_mode_the_undeclared_ability_stays_in_the_log(app: Application) -> laravel::Result<()> {
     let mut ada = User::named("Ada").await?;
     update!(ada { is_admin: true }).await?;
-    let token = ada.create_token("app").every_ability().await?.plain_text_token;
+    let token = ada
+        .create_token("app")
+        .every_ability()
+        .await?
+        .plain_text_token
+        .expose()
+        .to_owned();
 
     app.delete("/api/posts")
         .token(&token)
@@ -169,7 +184,13 @@ async fn a_token_with_every_ability_keeps_only_those_its_holder_may_still_give(
 ) -> laravel::Result<()> {
     let mut ada = User::named("Ada").await?;
     update!(ada { is_admin: true }).await?;
-    let token = ada.create_token("app").every_ability().await?.plain_text_token;
+    let token = ada
+        .create_token("app")
+        .every_ability()
+        .await?
+        .plain_text_token
+        .expose()
+        .to_owned();
     app.get("/api/token")
         .token(&token)
         .await

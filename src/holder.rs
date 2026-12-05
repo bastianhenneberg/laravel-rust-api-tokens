@@ -84,7 +84,7 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// ```ignore
     /// let issued = user.create_token("iPhone").abilities([READ_POSTS]).expires_in_days(30).await?;
     ///
-    /// issued.plain_text_token; // show it once
+    /// issued.plain_text_token.expose(); // show it once
     /// ```
     fn create_token(&self, name: impl Into<String>) -> PendingToken<'_, Self> {
         PendingToken::new(self, name.into())
@@ -92,7 +92,7 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
 
     /// The holder's tokens, newest first, expired ones too.
     fn tokens(&self) -> impl Future<Output = laravel::Result<Vec<ApiToken>>> + Send {
-        let (kind, id) = (self.holder_kind(), stored_key(self));
+        let (kind, id) = (self.holder_kind(), stored_holder_id(self));
 
         async move { ApiToken::held_by(kind, id?).await }
     }
@@ -100,14 +100,18 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// Revokes every token of the holder, such as when their password changes or they sign in on a new device.
     /// Returns how many there were.
     fn revoke_tokens(&self) -> impl Future<Output = laravel::Result<u64>> + Send {
-        let (kind, id) = (self.holder_kind(), stored_key(self));
+        let (kind, id) = (self.holder_kind(), stored_holder_id(self));
 
         async move { crate::revoke_all_of(kind, &[id?]).await }
     }
 }
 
-/// The holder's key as tokens store it.
-pub(crate) fn stored_key(holder: &impl HasApiTokens) -> laravel::Result<i64> {
+/// The holder's key as its tokens store it in `holder_id`, such as for a log of what a token did.
+///
+/// # Errors
+///
+/// When the key doesn't fit a signed 64-bit integer: such a holder can't hold a token.
+pub fn stored_holder_id(holder: &impl HasApiTokens) -> laravel::Result<i64> {
     holder
         .token_holder_id()
         .try_into()
@@ -122,6 +126,6 @@ pub(crate) async fn granted(holder: &impl HasApiTokens, asked: &[Ability]) -> la
     Ok(asked
         .iter()
         .copied()
-        .filter(|ability| given.iter().any(|given| given.name() == ability.name()))
+        .filter(|ability| given.contains(ability))
         .collect())
 }

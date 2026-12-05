@@ -224,7 +224,10 @@ async fn switched_off_the_routes_are_missing_and_tokens_still_work(app: Applicat
         .await
         .assert_not_found();
     app.assert_model_exists(&issued.token).await;
-    app.get("/api/me").token(&issued.plain_text_token).await.assert_ok();
+    app.get("/api/me")
+        .token(issued.plain_text_token.expose())
+        .await
+        .assert_ok();
     app.get("/api/posts").token(&other).await.assert_ok();
 
     feature::activate(management).await?;

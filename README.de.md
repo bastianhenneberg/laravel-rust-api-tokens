@@ -12,7 +12,7 @@ use laravel_rust_api_tokens::{Ability, ApiTokenGuard, HasApiTokens, RequireAbili
 pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
 
 let issued = user.create_token("iPhone").abilities([READ_POSTS]).await?;
-issued.plain_text_token; // lrt_42_…, nur einmal sichtbar
+issued.plain_text_token.expose(); // lrt_42_…, nur einmal sichtbar
 
 routing.api(|route| {
     route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
@@ -23,7 +23,7 @@ routing.api(|route| {
 
 - **Jedes Token läuft ab.** Nach 90 Tagen, wenn der Inhaber keine andere Laufzeit wählt, nach höchstens 365. Tokens, die nie ablaufen, gibt es nicht.
 - **Erkennbar, wenn es durchsickert.** Tokens sehen aus wie `lrt_42_<Geheimnis><Prüfsumme>`: ein Präfix deiner Wahl, damit Secret-Scanner wissen, wessen Token sie gefunden haben, und eine CRC32-Prüfsumme, mit der sie echte Tokens von ähnlich aussehenden unterscheiden, ohne nachzufragen.
-- **Nichts zu holen in der Datenbank.** Gespeichert wird nur ein SHA-256-Hash des Geheimnisses, verglichen in konstanter Zeit.
+- **Nichts zu holen in der Datenbank, nichts, was aus Versehen durchsickert.** Gespeichert wird nur ein SHA-256-Hash des Geheimnisses, verglichen in konstanter Zeit. Das ganze Token ist nach dem Ausstellen ein `PlainTextToken`: kein `Display`, kein `Serialize` und `[redacted]` in der Debug-Ausgabe, es erscheint also nur dort, wo dein Code `expose()` aufruft.
 - **Wie RFC 6750 es verlangt.** Das Token kommt im Header `Authorization: Bearer`, nie in der URL. Eine abgewiesene Anfrage bekommt `WWW-Authenticate` mit dem Grund, und jedes abgewiesene Token sieht von außen gleich aus.
 - **Nie mehr als sein Inhaber.** Jede Anfrage fragt neu, ob der Inhaber die Fähigkeiten des Tokens noch geben darf: Nimmst du einem Benutzer ein Recht, verlieren es seine Tokens mit der nächsten Anfrage.
 - **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse, und es wird nichts mehr nachgeschlagen, auch wenn die Versuche gleichzeitig kommen. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute.
@@ -275,6 +275,7 @@ Lass das Feature `ui` aus: Dieselben Routen antworten einem eigenen Client mit J
 
 ```rust,ignore
 use laravel::auth::Auth;
+use laravel::http::header::CACHE_CONTROL;
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 use laravel::view::{View, data, view};
@@ -299,9 +300,9 @@ pub async fn store(auth: Auth<User>, input: ValidRequest<NewToken>) -> laravel::
     let issued = pending.await?;
 
     // Das einzige Mal, dass das ganze Token zu sehen ist; kein Cache darf die Seite behalten.
-    Ok(view("api_tokens.created", data! { plain_text_token => issued.plain_text_token })
+    Ok(view("api_tokens.created", data! { plain_text_token => issued.plain_text_token.expose() })
         .into_response()
-        .with_header("cache-control", "no-store"))
+        .with_header(CACHE_CONTROL, "no-store"))
 }
 
 pub async fn destroy(auth: Auth<User>, api_token: ApiToken) -> laravel::Result<Redirect> {
@@ -320,7 +321,7 @@ Eine Route, die `ApiToken` bindet, nennt ihren Parameter `{api_token}`. `me.revo
 `acting_as` meldet einen Benutzer ohne Token an. Der Guard lässt die Anfrage also durch, aber `CurrentToken` und `RequireAbilities` finden kein Token und antworten mit 401. Teste Token-Routen mit einem echten Token:
 
 ```rust,ignore
-let token = user.create_token("test").abilities([READ_POSTS]).await?.plain_text_token;
+let token = user.create_token("test").abilities([READ_POSTS]).await?.plain_text_token.expose().to_owned();
 
 app.get("/api/posts").token(&token).await.assert_ok();
 ```

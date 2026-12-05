@@ -67,7 +67,7 @@ impl HasApiTokens for User {
     }
 
     fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
-        std::future::ready(Ok(ability.name() != ADMINISTER.name() || self.is_admin))
+        std::future::ready(Ok(*ability != ADMINISTER || self.is_admin))
     }
 
     // Answers together, as from permissions loaded once, and carelessly: with everything Ada may give, not only what
@@ -200,5 +200,7 @@ pub async fn token_for(user: &User, abilities: &[Ability]) -> laravel::Result<St
         .create_token("test")
         .abilities(abilities.iter().copied())
         .await?
-        .plain_text_token)
+        .plain_text_token
+        .expose()
+        .to_owned())
 }

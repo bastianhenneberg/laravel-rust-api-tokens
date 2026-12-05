@@ -176,9 +176,9 @@ struct Shown<'a> {
 
 /// A token just issued, as a JSON client gets it.
 #[derive(Serialize)]
-struct Issued {
+struct Issued<'a> {
     token: ApiToken,
-    plain_text_token: String,
+    plain_text_token: &'a str,
 }
 
 /// `POST /api-tokens`: issue a token for the signed-in user, who confirms it with their password.
@@ -199,7 +199,7 @@ pub async fn store(input: ValidRequest<NewToken>) -> laravel::Result<Response> {
             "api_token",
             Shown {
                 name: &issued.token.name,
-                plain_text_token: &issued.plain_text_token,
+                plain_text_token: issued.plain_text_token.expose(),
             },
         )?;
         return back_to_page(Toast::Created);
@@ -207,7 +207,7 @@ pub async fn store(input: ValidRequest<NewToken>) -> laravel::Result<Response> {
 
     Ok(laravel::http::Created(Issued {
         token: issued.token,
-        plain_text_token: issued.plain_text_token,
+        plain_text_token: issued.plain_text_token.expose(),
     })
     .into_response()
     .with_header(CACHE_CONTROL, "no-store"))

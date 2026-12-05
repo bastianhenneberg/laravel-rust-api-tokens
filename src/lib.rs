@@ -39,8 +39,8 @@ use laravel::prelude::*;
 
 pub use ability::{Abilities, Ability};
 pub use guard::{ApiTokenGuard, Authentication, CurrentToken, Rejection, authenticate, current_token};
-pub use holder::{HasApiTokens, USER};
-pub use issue::{NewAccessToken, PendingToken};
+pub use holder::{HasApiTokens, USER, stored_holder_id};
+pub use issue::{NewAccessToken, PendingToken, PlainTextToken};
 pub use menu::{MenuItem, menu};
 pub use messages::{
     ABILITY_NOT_GRANTABLE, LIFETIME_OUT_OF_RANGE, MESSAGES, MISSING_ABILITY, SEVERAL_TOKENS, TOKEN_IN_URL,

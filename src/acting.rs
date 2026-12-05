@@ -104,7 +104,7 @@ async fn signed_in<U: HasApiTokens + Authenticatable>(request: &Request) -> lara
 
     Ok(Some(Acting {
         kind: user.holder_kind(),
-        id: crate::holder::stored_key(&user)?,
+        id: crate::stored_holder_id(&user)?,
         grantable: Grantable::Only(grantable),
     }))
 }

@@ -48,7 +48,7 @@ pub async fn issue(
         "Token {} issued, working until {}. It is shown only now:",
         issued.token.id, issued.token.expires_at
     ));
-    console.line(issued.plain_text_token);
+    console.line(issued.plain_text_token.expose());
 
     Ok(())
 }

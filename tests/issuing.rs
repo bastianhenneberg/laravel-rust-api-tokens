@@ -8,6 +8,7 @@ use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use laravel_rust_api_tokens::{
     ABILITY_NOT_GRANTABLE, Ability, ApiToken, HasApiTokens, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS, UNKNOWN_ABILITY,
+    stored_holder_id,
 };
 use robot::Robot;
 
@@ -30,7 +31,7 @@ async fn a_token_is_stored_as_a_hash_and_shown_once_with_prefix_and_checksum(app
 
     let issued = ada.create_token("  iPhone  ").abilities([READ_POSTS]).await?;
 
-    let plain = &issued.plain_text_token;
+    let plain = issued.plain_text_token.expose();
     assert!(plain.starts_with(&format!("test_{}_", issued.token.id)), "{plain}");
     assert_eq!(plain.len(), format!("test_{}_", issued.token.id).len() + 46);
     assert_eq!(issued.token.name, "iPhone");
@@ -38,7 +39,8 @@ async fn a_token_is_stored_as_a_hash_and_shown_once_with_prefix_and_checksum(app
     assert_eq!(issued.token.holder_type, "user");
     assert_eq!(issued.token.holder_id, ada.id);
     assert_eq!(issued.token.expires_at, laravel::now().plus(90.days()).timestamp());
-    assert!(!format!("{issued:?}").contains(plain.as_str()));
+    assert!(!format!("{issued:?}").contains(plain));
+    assert_eq!(format!("{:?}", issued.plain_text_token), "PlainTextToken([redacted])");
     let stored: String = laravel::db::table("api_tokens")
         .select(["secret_hash"])
         .first::<(String,)>()
@@ -210,6 +212,9 @@ async fn a_holder_whose_key_doesnt_fit_a_signed_64_bit_integer_gets_no_token(_ap
     assert!(refused.to_string().contains("signed 64-bit integer"), "{refused}");
     let listed = beyond.tokens().await.expect_err("tokens of a key beyond i64");
     assert!(listed.to_string().contains("signed 64-bit integer"), "{listed}");
+    let unstored = stored_holder_id(&beyond).expect_err("a key beyond i64");
+    assert!(unstored.to_string().contains("signed 64-bit integer"), "{unstored}");
+    assert_eq!(stored_holder_id(&Robot(42))?, 42);
     assert_eq!(ApiToken::query().count().await?, 0);
 
     Ok(())

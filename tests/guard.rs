@@ -109,13 +109,13 @@ async fn a_token_with_a_wrong_secret_or_an_unknown_id_is_rejected(app: Applicati
     let other = ada.create_token("laptop").await?;
     let id = issued.token.id.to_string();
     // Another token's secret behind this token's id, with a checksum that fits: only the stored hash tells...
-    let wrong_secret = checksummed("test", &id, secret_of(&other.plain_text_token));
-    let unknown_id = checksummed("test", "999999", secret_of(&issued.plain_text_token));
+    let wrong_secret = checksummed("test", &id, secret_of(other.plain_text_token.expose()));
+    let unknown_id = checksummed("test", "999999", secret_of(issued.plain_text_token.expose()));
 
     assert_invalid_token(&invalid(&app, &wrong_secret).await);
     assert_invalid_token(&invalid(&app, &unknown_id).await);
     app.get("/api/me")
-        .token(checksummed("test", &id, secret_of(&issued.plain_text_token)))
+        .token(checksummed("test", &id, secret_of(issued.plain_text_token.expose())))
         .await
         .assert_ok();
 
@@ -130,7 +130,13 @@ fn secret_of(token: &str) -> &str {
 #[laravel::test(app = common::create)]
 async fn an_expired_token_is_rejected(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
-    let token = ada.create_token("phone").expires_in_days(1).await?.plain_text_token;
+    let token = ada
+        .create_token("phone")
+        .expires_in_days(1)
+        .await?
+        .plain_text_token
+        .expose()
+        .to_owned();
 
     app.get("/api/me").token(&token).await.assert_ok();
     app.travel(25.hours());
@@ -146,7 +152,7 @@ async fn a_revoked_token_is_rejected(app: Application) -> laravel::Result<()> {
     let issued = ada.create_token("phone").await?;
     issued.token.revoke().await?;
 
-    assert_invalid_token(&invalid(&app, &issued.plain_text_token).await);
+    assert_invalid_token(&invalid(&app, issued.plain_text_token.expose()).await);
 
     Ok(())
 }
@@ -171,7 +177,12 @@ async fn a_token_whose_holder_is_gone_or_barred_is_rejected(app: Application) ->
 #[laravel::test(app = common::create)]
 async fn a_token_of_another_kind_of_holder_with_the_same_id_is_rejected(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
-    let robots = Robot::numbered(ada.id).create_token("robot").await?.plain_text_token;
+    let robots = Robot::numbered(ada.id)
+        .create_token("robot")
+        .await?
+        .plain_text_token
+        .expose()
+        .to_owned();
 
     assert_invalid_token(&invalid(&app, &robots).await);
 
@@ -345,14 +356,23 @@ async fn use_is_noted_at_most_once_a_minute(app: Application) -> laravel::Result
     let issued = ada.create_token("phone").await?;
     let first_use = laravel::now().timestamp();
 
-    app.get("/api/me").token(&issued.plain_text_token).await.assert_ok();
+    app.get("/api/me")
+        .token(issued.plain_text_token.expose())
+        .await
+        .assert_ok();
     app.travel(30.seconds());
-    app.get("/api/me").token(&issued.plain_text_token).await.assert_ok();
+    app.get("/api/me")
+        .token(issued.plain_text_token.expose())
+        .await
+        .assert_ok();
     let noted = ApiToken::query().find_or_fail(issued.token.id).await?.last_used_at;
     assert_eq!(noted, Some(first_use));
 
     app.travel(31.seconds());
-    app.get("/api/me").token(&issued.plain_text_token).await.assert_ok();
+    app.get("/api/me")
+        .token(issued.plain_text_token.expose())
+        .await
+        .assert_ok();
     let noted = ApiToken::query().find_or_fail(issued.token.id).await?.last_used_at;
     assert_eq!(noted, Some(laravel::now().timestamp()));
 
@@ -366,7 +386,7 @@ async fn the_current_token_is_the_one_the_request_came_with(app: Application) ->
     ada.create_token("laptop").await?;
 
     app.get("/api/token")
-        .token(&issued.plain_text_token)
+        .token(issued.plain_text_token.expose())
         .await
         .assert_ok()
         .assert_json(json!({ "id": issued.token.id, "name": "phone", "abilities": ["posts:read"] }));

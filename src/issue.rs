@@ -9,7 +9,7 @@ use laravel::prelude::*;
 use laravel::validation::{Validate, invalid};
 
 use crate::ability::EVERY_ABILITY;
-use crate::holder::stored_key;
+use crate::holder::stored_holder_id;
 use crate::messages::{ABILITY_NOT_GRANTABLE, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS, UNKNOWN_ABILITY};
 use crate::plain::{self, SECRET_LENGTH};
 use crate::settings::Settings;
@@ -120,7 +120,7 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
         }
 
         let holder_type = self.holder.holder_kind();
-        let holder_id = stored_key(self.holder)?;
+        let holder_id = stored_holder_id(self.holder)?;
         let expires_at = laravel::now().checked_add(i64::from(days).days())?.timestamp();
         // Two MySQL transactions may deadlock on the gap they both lock; another attempt counts again...
         let (token, secret) = db::transaction_with_attempts(3, async |_| {
@@ -142,7 +142,7 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
             Ok((token, secret))
         })
         .await?;
-        let plain_text_token = plain::compose(&settings.prefix, token.id, &secret);
+        let plain_text_token = PlainTextToken(plain::compose(&settings.prefix, token.id, &secret));
 
         Ok(NewAccessToken {
             token,
@@ -184,19 +184,32 @@ impl<'a, H: HasApiTokens> IntoFuture for PendingToken<'a, H> {
 }
 
 /// A token just issued, with the one copy of the whole token there will ever be.
+#[derive(Debug)]
 #[non_exhaustive]
 pub struct NewAccessToken {
     /// The token as stored.
     pub token: ApiToken,
     /// The whole token for the client, such as `cm_42_…`. Show it once: it can't be read again.
-    pub plain_text_token: String,
+    pub plain_text_token: PlainTextToken,
 }
 
-impl fmt::Debug for NewAccessToken {
+/// A whole token as its client gets it, such as `cm_42_…`, secret and all.
+///
+/// It shows only where the code asks for it with [`expose`](Self::expose): its debug output is
+/// `PlainTextToken([redacted])`, and it has no `Display` and no `Serialize`, so it reaches no log line, page or JSON
+/// by accident.
+pub struct PlainTextToken(String);
+
+impl PlainTextToken {
+    /// The token as text, to show its holder once or hand to the client.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for PlainTextToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("NewAccessToken")
-            .field("token", &self.token)
-            .field("plain_text_token", &"[hidden]")
-            .finish()
+        f.write_str("PlainTextToken([redacted])")
     }
 }
