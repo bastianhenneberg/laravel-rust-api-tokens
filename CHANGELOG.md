@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed (breaking)
 
 - `NewAccessToken::plain_text_token` is a `PlainTextToken` instead of a `String`. It has no `Display` and no `Serialize`, and its debug output is `PlainTextToken([redacted])`, so the whole token reaches a log line, a page or JSON only where the code asks for it. Call `expose()` where you show it or hand it to a client: `issued.plain_text_token.expose()`, or `.expose().to_owned()` for a `String` of your own.
+- `accept_tokens_without_checksum()` lets in only tokens issued without a checksum: rows marked in the new column `issued_without_checksum`, which a migration of the package adds (false for every existing row). Before, it let in every token cut short of its checksum, also one the package issued, so a leaked token could be passed on in a form secret scanners don't recognise. An application that moved tokens of its own into `api_tokens` sets `issued_without_checksum = true` on those rows, such as in the migration that moved them; until then they are refused like a wrong token.
 - Two `Ability` values are equal, and hash alike, when their names are, whatever their labels or `preselected` say: the name is what a token stores. Compare abilities with `==` instead of comparing their names; a `HashSet` of abilities holds each name once.
 
 ### Added

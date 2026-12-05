@@ -257,7 +257,10 @@ async fn working<U: HasApiTokens>(presented: Presented<'_>) -> laravel::Result<O
     let Some(token) = ApiToken::find_once(presented.id).await? else {
         return Ok(None);
     };
-    if !token.has_secret(presented.secret) || token.is_expired() {
+    if !token.has_secret(presented.secret)
+        || (!presented.has_checksum && !token.may_come_without_checksum())
+        || token.is_expired()
+    {
         return Ok(None);
     }
     let Ok(key) = U::Key::try_from(token.holder_id) else {

@@ -134,6 +134,7 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
                 holder_id,
                 name: name.clone(),
                 secret_hash: hash(&secret),
+                issued_without_checksum: false,
                 abilities: Json(abilities.clone()),
                 expires_at,
             })

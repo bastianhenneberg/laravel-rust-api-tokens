@@ -44,7 +44,7 @@ async fn a_token_is_counted_and_stored_in_one_transaction_after_the_holders_lock
             "begin",
             "select pg_advisory_xact_lock(hashtextextended($1, 0))",
             r#"select count(*) as "aggregate" from "api_tokens" where "api_tokens"."holder_type" = $1 and "api_tokens"."holder_id" = $2 and "api_tokens"."expires_at" > $3"#,
-            r#"insert into "api_tokens" ("holder_type", "holder_id", "name", "secret_hash", "abilities", "expires_at", "created_at", "updated_at") values ($1, $2, $3, $4, $5, $6, $7, $8) returning *"#,
+            r#"insert into "api_tokens" ("holder_type", "holder_id", "name", "secret_hash", "issued_without_checksum", "abilities", "expires_at", "created_at", "updated_at") values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *"#,
             "commit",
         ]
     );

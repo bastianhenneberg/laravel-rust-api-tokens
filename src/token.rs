@@ -26,6 +26,10 @@ pub struct ApiToken {
     pub name: String,
     #[serde(skip)]
     secret_hash: SecretHash,
+    /// Whether it was issued without a checksum, such as by an application before it used this package. Only such a
+    /// token may come without one, and only while the application accepts them.
+    #[serde(skip)]
+    issued_without_checksum: bool,
     /// The names of what it may be used for, such as `posts:read`; `*` for everything. As stored, except on the token
     /// a request came with, which has only those its holder may still give. Ask [`can`](Self::can) rather than
     /// reading them.
@@ -97,6 +101,11 @@ impl ApiToken {
     /// The token stored under `id`, read once per request however often it is asked for.
     pub(crate) async fn find_once(id: i64) -> laravel::Result<Option<Self>> {
         laravel::once_for(id, async |id| ApiToken::query().find(id).await).await
+    }
+
+    /// Whether a client may send it without its checksum: only when it was issued without one.
+    pub(crate) fn may_come_without_checksum(&self) -> bool {
+        self.issued_without_checksum
     }
 
     /// Whether `secret` is this token's. How long the answer takes doesn't tell how much of a guess was right.

@@ -137,8 +137,9 @@ impl ApiTokensServiceProvider {
     }
 
     /// Lets in tokens without a checksum, `<prefix>_<id>_<secret>`, such as those an application issued before it
-    /// used this package. Only for moving over: a new application never needs it, and its tokens keep one format.
-    /// The secret is checked the same way either way; the checksum only helps secret scanners.
+    /// used this package, but only those issued that way: rows the application marks `issued_without_checksum` when
+    /// it moves them into `api_tokens`. A token the package issued is refused without its checksum, like a wrong one.
+    /// Only for moving over: a new application never needs it, and its tokens keep one format.
     #[must_use]
     pub fn accept_tokens_without_checksum(mut self) -> Self {
         self.settings.without_checksum = WithoutChecksum::Accepted;

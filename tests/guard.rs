@@ -226,26 +226,72 @@ async fn a_token_of_an_earlier_prefix_still_works(app: Application) -> laravel::
     Ok(())
 }
 
+/// A token for `user` as an application moving over stores the tokens it issued without a checksum: marked so.
+async fn moved_over_token_for(user: &User) -> laravel::Result<String> {
+    let issued = user.create_token("moved over").await?;
+    let id = issued.token.id;
+    laravel::db::query!("UPDATE api_tokens SET issued_without_checksum = true WHERE id = {id}")
+        .update()
+        .await?;
+
+    Ok(issued.plain_text_token.expose().to_owned())
+}
+
+/// The token without its six checksum characters.
+fn cut_short(token: &str) -> &str {
+    &token[..token.len() - 6]
+}
+
 #[laravel::test(app = common::create)]
 async fn a_token_without_checksum_is_refused_by_default(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
+    let moved = moved_over_token_for(&ada).await?;
 
-    assert_invalid_token(&invalid(&app, &token[..token.len() - 6]).await);
+    assert_invalid_token(&invalid(&app, cut_short(&token)).await);
+    assert_invalid_token(&invalid(&app, cut_short(&moved)).await);
+    app.get("/api/me").token(&moved).await.assert_ok();
 
     Ok(())
 }
 
 #[laravel::test(app = moving_over)]
-async fn a_token_without_checksum_works_when_the_application_lets_it_in(app: Application) -> laravel::Result<()> {
+async fn a_token_issued_without_checksum_works_without_one_when_the_application_lets_it_in(
+    app: Application,
+) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
-    let token = token_for(&ada, &[]).await?;
-    let without = &token[..token.len() - 6];
+    let moved = moved_over_token_for(&ada).await?;
+    let without = cut_short(&moved);
 
     app.get("/api/me").token(without).await.assert_ok();
-    app.get("/api/me").token(&token).await.assert_ok();
+    app.get("/api/me").token(&moved).await.assert_ok();
     let last = if without.ends_with('a') { "b" } else { "a" };
     assert_invalid_token(&invalid(&app, &format!("{}{last}", &without[..without.len() - 1])).await);
+
+    Ok(())
+}
+
+#[laravel::test(app = moving_over)]
+async fn a_token_issued_with_a_checksum_is_refused_without_it_and_counts_as_a_failure(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let token = token_for(&ada, &[]).await?;
+
+    for _ in 0..30 {
+        assert_invalid_token(
+            &app.get("/api/me")
+                .token(cut_short(&token))
+                .with_ip([203, 0, 113, 15])
+                .await,
+        );
+    }
+    app.get("/api/me")
+        .token(&token)
+        .with_ip([203, 0, 113, 15])
+        .await
+        .assert_too_many_requests();
+    app.get("/api/me").token(&token).await.assert_ok();
 
     Ok(())
 }

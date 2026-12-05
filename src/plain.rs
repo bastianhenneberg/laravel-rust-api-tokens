@@ -25,6 +25,8 @@ const CRC32: Crc<u32> = Crc::<u32>::new(&CRC_32_ISO_HDLC);
 pub(crate) struct Presented<'a> {
     pub(crate) id: i64,
     pub(crate) secret: &'a str,
+    /// Whether it came with its checksum. One without works only if it was issued without one.
+    pub(crate) has_checksum: bool,
 }
 
 /// The whole token for the holder.
@@ -48,17 +50,21 @@ pub(crate) fn parse(plain: &str, without_checksum: WithoutChecksum) -> Option<Pr
     }
     let id = id.parse::<i64>().ok()?;
 
-    let secret = match tail.len() {
+    let (secret, has_checksum) = match tail.len() {
         length if length == SECRET_LENGTH + CHECKSUM_LENGTH => {
             let (secret, checksum) = tail.split_at(SECRET_LENGTH);
             let body = &plain[..plain.len() - CHECKSUM_LENGTH];
-            (self::checksum(body) == checksum).then_some(secret)?
+            ((self::checksum(body) == checksum).then_some(secret)?, true)
         }
-        SECRET_LENGTH if without_checksum == WithoutChecksum::Accepted => tail,
+        SECRET_LENGTH if without_checksum == WithoutChecksum::Accepted => (tail, false),
         _ => return None,
     };
 
-    Some(Presented { id, secret })
+    Some(Presented {
+        id,
+        secret,
+        has_checksum,
+    })
 }
 
 /// Whether tokens without a checksum are let in, as an application moving its tokens over switches on.
@@ -105,7 +111,11 @@ mod tests {
         assert_eq!(plain.len(), "cm_42_".len() + SECRET_LENGTH + CHECKSUM_LENGTH);
         assert_eq!(
             parse(&plain, WithoutChecksum::Refused),
-            Some(Presented { id: 42, secret: SECRET })
+            Some(Presented {
+                id: 42,
+                secret: SECRET,
+                has_checksum: true
+            })
         );
     }
 
@@ -150,7 +160,11 @@ mod tests {
         assert_eq!(parse(&plain, WithoutChecksum::Refused), None);
         assert_eq!(
             parse(&plain, WithoutChecksum::Accepted),
-            Some(Presented { id: 42, secret: SECRET })
+            Some(Presented {
+                id: 42,
+                secret: SECRET,
+                has_checksum: false
+            })
         );
     }
 

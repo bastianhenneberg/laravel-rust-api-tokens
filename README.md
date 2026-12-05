@@ -243,7 +243,7 @@ Abilities are constants, so routes, checks and code that issues tokens name them
 
 ## Moving over
 
-An application that issued tokens of its own, `<prefix>_<id>_<secret>` with a SHA-256 hash of the secret, moves them into `api_tokens` and switches on `accept_tokens_without_checksum()`: their tokens keep working, and new ones get the checksum. This is a help for moving over, not a second format: a new application leaves it off. Every moved token needs an expiry; give tokens that had none one, such as a year from the move, and tell their holders.
+An application that issued tokens of its own, `<prefix>_<id>_<secret>` with a SHA-256 hash of the secret, moves them into `api_tokens` with `issued_without_checksum` set to true, and switches on `accept_tokens_without_checksum()`: their tokens keep working, and new ones get the checksum. Only the marked rows may come without a checksum; a token the package issued, cut short of its checksum, is refused and counts as a failed token. This is a help for moving over, not a second format: a new application leaves it off. Every moved token needs an expiry; give tokens that had none one, such as a year from the move, and tell their holders.
 
 ## The routes
 

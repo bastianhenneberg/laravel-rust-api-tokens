@@ -243,7 +243,7 @@ Fähigkeiten sind Konstanten, also nennen Routen, Prüfungen und Code, der Token
 
 ## Umzug
 
-Eine Anwendung, die eigene Tokens ausgestellt hat, `<Präfix>_<Id>_<Geheimnis>` mit einem SHA-256-Hash des Geheimnisses, zieht sie nach `api_tokens` um und schaltet `accept_tokens_without_checksum()` ein: Die alten Tokens funktionieren weiter, neue bekommen die Prüfsumme. Das ist eine Hilfe für den Umzug, kein zweites Format: Eine neue Anwendung lässt es aus. Jedes umgezogene Token braucht einen Ablauf; gib Tokens, die keinen hatten, einen, etwa ein Jahr ab dem Umzug, und sag es ihren Inhabern.
+Eine Anwendung, die eigene Tokens ausgestellt hat, `<Präfix>_<Id>_<Geheimnis>` mit einem SHA-256-Hash des Geheimnisses, zieht sie nach `api_tokens` um, setzt dabei `issued_without_checksum` auf true und schaltet `accept_tokens_without_checksum()` ein: Die alten Tokens funktionieren weiter, neue bekommen die Prüfsumme. Nur die markierten Zeilen dürfen ohne Prüfsumme kommen; ein Token, das das Paket ausgestellt hat, wird ohne seine Prüfsumme abgewiesen und zählt als Fehlversuch. Das ist eine Hilfe für den Umzug, kein zweites Format: Eine neue Anwendung lässt es aus. Jedes umgezogene Token braucht einen Ablauf; gib Tokens, die keinen hatten, einen, etwa ein Jahr ab dem Umzug, und sag es ihren Inhabern.
 
 ## Die Routen
 
