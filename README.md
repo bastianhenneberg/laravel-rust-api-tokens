@@ -26,7 +26,7 @@ routing.api(|route| {
 - **Nothing to steal at rest.** Only a SHA-256 hash of the secret is stored, compared in constant time.
 - **As RFC 6750 asks.** The token comes in `Authorization: Bearer`, never in the URL. A rejected request gets `WWW-Authenticate` with the reason, and every rejected token looks the same from outside.
 - **Never more than its holder.** Every request asks again whether the holder may still give the token's abilities: take a right away from a user, and their tokens lose it with the next request.
-- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits, also when the guesses arrive at once. Issuing a token asks for the password, 6 attempts a minute.
+- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits and nothing more is looked up, also when the guesses arrive at once. Issuing a token asks for the password, 6 attempts a minute.
 - **Pages with your application's look.** With the `ui` feature, an Inertia page where users issue and revoke their own tokens.
 
 ## Requirements
@@ -47,9 +47,10 @@ cargo add laravel-rust-api-tokens --features ui  # with the page
 
 With `ui`, run `laravel api-tokens:ui` afterwards: it writes the page into `resources/js` (see [The page](#the-page)).
 
-The page is built from your application's [shadcn/ui](https://ui.shadcn.com) components `badge`, `button`, `checkbox`, `dialog`, `field`, `input`, `label` and `radio-group`. While one is missing, the command writes nothing and names the ones to add:
+The page is built from your application's [shadcn/ui](https://ui.shadcn.com) components `badge`, `button`, `checkbox`, `dialog`, `field`, `input`, `label` and `radio-group`. While one is missing, the command writes nothing and names the ones to add. An application from `laravel new --rust` has no shadcn/ui yet; `init` sets it up first:
 
 ```sh
+npx shadcn@latest init
 npx shadcn@latest add badge button checkbox dialog field input label radio-group
 ```
 
@@ -122,7 +123,7 @@ impl HasApiTokens for User {
 
 `Key` is the type of the user's id: `u64` in an application from `laravel new --rust`, `i64` where your models use it. Tokens keep it as a signed 64-bit `holder_id`, so an id beyond `i64::MAX` can't hold a token.
 
-Two more answers are yours, both yes unless you say otherwise: `may_use_tokens`, asked on every request, so a deactivated account's tokens stop at once; and `may_grant`, whether the user may give a token an ability, such as when they hold the permission it stands for. `may_grant` is asked when a token is issued and again on every request the token makes, once for each of its abilities: a token keeps only the abilities its holder may still give, so taking a permission away takes it from the user's tokens at once. Keep it cheap, such as a lookup the request has already made; don't cache it across requests, or a right taken away lives on until the cache forgets it. A token always acts as its holder, with the holder's own rights.
+Two more answers are yours, both yes unless you say otherwise: `may_use_tokens`, asked on every request, so a deactivated account's tokens stop at once; and `may_grant`, whether the user may give a token an ability, such as when they hold the permission it stands for. It is asked when a token is issued and again on every request the token makes, once for each of its abilities: a token keeps only the abilities its holder may still give, so taking a permission away takes it from the user's tokens at once. Keep it cheap, such as a lookup the request has already made; don't cache it across requests, or a right taken away lives on until the cache forgets it. When the answers come from one place, such as the user's permissions, answer them together in `grantable`, which gets the abilities in question at once and otherwise asks `may_grant` for each. A token always acts as its holder, with the holder's own rights.
 
 Another kind of holder, such as a service account, returns a `holder_kind` of its own; its routes take its tokens through `ApiTokenGuard<ServiceAccount>`.
 
@@ -163,7 +164,7 @@ use laravel_rust_api_tokens::HasApiTokens;
 })
 ```
 
-This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so revoke them where a holder is deleted: `user.revoke_tokens()`. A deleted holder's tokens open nothing anyway, and pruning clears them out once they expire. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired.
+This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so revoke them where a holder is deleted: `user.revoke_tokens()`. A deleted holder's tokens open nothing anyway, and pruning clears them out once they expire. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired. `api-tokens:list` and `api-tokens:revoke-all` know only holders that exist; revoke a deleted holder's token sooner with `api-tokens:revoke <id>`.
 
 ## 6. Switch it on
 
@@ -229,7 +230,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | More than 30 failed tokens a minute from one address | 429 |
 
-The limit of 30 failed tokens a minute counts per address, as `request.ip()` gives it, and an address over the limit gets 429 for every token, working ones too. Behind a load balancer or another proxy, tell the framework which proxies to trust, or every client shares the proxy's address and 30 broken tokens from anyone lock out everyone:
+The limit of 30 failed tokens a minute counts per address, as `request.ip()` gives it. Every token takes its place in the limit before it is looked up, and a working one gives it back, so only failures stay counted and over the limit nothing is looked up. An address over the limit gets 429 for every token, working ones too, and so do tokens beyond the 30th that arrive from one address at the very same moment. Behind a load balancer or another proxy, tell the framework which proxies to trust, or every client shares the proxy's address and 30 broken tokens from anyone lock out everyone:
 
 ```rust,ignore
 .with_middleware(|middleware, _| {
@@ -237,7 +238,7 @@ The limit of 30 failed tokens a minute counts per address, as `request.ip()` giv
 })
 ```
 
-Abilities are constants, so routes, checks and code that issues tokens name them by type: a misspelt ability doesn't compile, and `Ability::new` refuses a name that isn't 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-` while building. What arrives as text, from the form, a JSON client or the console, goes through `abilities_named` and must be declared. A route needing an ability the provider isn't given fails with 500, naming the ability in the log (and, in debug mode, on the error page) instead of locking the route for every token. A token gets the abilities its holder gives it, or every ability with `every_ability()` (stored as `*`), which only a holder who may give every declared ability may give. A request's token has only the abilities its holder may still give: `token.can`, `RequireAbilities`, `CurrentToken` and `current_token()` see those, while `tokens()` and the page show what was given. A token with every ability keeps `*` while its holder may give every declared ability, and stands for those they still may otherwise. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its holder, one read of the failed-attempts limit from the cache, and what `may_grant` asks for its abilities.
+Abilities are constants, so routes, checks and code that issues tokens name them by type: a misspelt ability doesn't compile, and `Ability::new` refuses a name that isn't 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-` while building. What arrives as text, from the form, a JSON client or the console, goes through `abilities_named` and must be declared. A route needing an ability the provider isn't given fails with 500, naming the ability in the log (and, in debug mode, on the error page) instead of locking the route for every token. A token gets the abilities its holder gives it, or every ability with `every_ability()` (stored as `*`), which only a holder who may give every declared ability may give. A request's token has only the abilities its holder may still give: `token.can`, `RequireAbilities`, `CurrentToken` and `current_token()` see those, while `tokens()` and the page show what was given. A token with every ability keeps `*` while its holder may give every declared ability, and stands for those they still may otherwise. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its holder, taking a place in the failed-attempts limit in the cache and giving it back, and what `grantable` asks for its abilities.
 
 ## Moving over
 

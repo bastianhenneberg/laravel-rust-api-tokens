@@ -6,13 +6,13 @@ use laravel::auth::{Authenticatable, RequestGuard};
 use laravel::db::Json;
 use laravel::http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
+use laravel::rate_limit::Limit;
+use laravel_cache::rate_limit::Bucket;
 
 use crate::ability::EVERY_ABILITY;
-use crate::issue::may_grant_all;
 use crate::plain::{self, Presented};
 use crate::settings::Settings;
-use crate::{ApiToken, HasApiTokens};
+use crate::{Ability, ApiToken, HasApiTokens};
 
 /// The message of a `401`: the request carries no token, or one that doesn't work. Translate it by this text.
 pub const UNAUTHENTICATED: &str = "Unauthenticated.";
@@ -121,7 +121,7 @@ impl Rejection {
 ///
 /// The guard asks this; call it yourself where a route answers a missing token its own way, such as MCP's
 /// `resource_metadata`. A working token is noted as used and as the request's token, for [`CurrentToken`]. It keeps
-/// only the abilities its holder may still give, asked of [`HasApiTokens::may_grant`] on every request, so taking a
+/// only the abilities its holder may still give, asked of [`HasApiTokens::grantable`] on every request, so taking a
 /// right away from a holder takes it from their tokens at once.
 ///
 /// # Errors
@@ -138,12 +138,13 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
         return Ok(Err(Rejection::Missing));
     };
 
-    // Counted only when a token fails, per address: once over the limit nothing is looked up, so guessing stops
-    // instead of only slowing down. Guesses sent at once all pass this check before the first one fails, so a failure
-    // is counted with `attempt`, which counts and checks in one step: past the limit it answers 429, not 401...
-    let attempts = format!("api-tokens:{}", request.ip());
-    let limit = Limit::per_minute(FAILED_ATTEMPTS);
-    rate_limit::check(&attempts, limit).await??;
+    // Every token takes its place in the limit before it is looked up, and a working one gives it back: only failures
+    // stay counted, per address. Over the limit nothing is looked up, also for guesses that arrive at once...
+    let attempts = Bucket::new(
+        &format!("api-tokens:{}", request.ip()),
+        Limit::per_minute(FAILED_ATTEMPTS),
+    );
+    let (_, attempt) = attempts.attempt().await??;
 
     let settings = laravel::resolve::<Settings>().await?;
     let found = match plain::parse(plain, settings.without_checksum) {
@@ -151,9 +152,9 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
         None => None,
     };
     let Some(mut authentication) = found else {
-        rate_limit::attempt(&attempts, limit).await??;
         return Ok(Err(Rejection::Invalid));
     };
+    attempt.give_back().await?;
 
     authentication.token.mark_used().await?;
     authentication.token.abilities = Json(still_given(&authentication, &settings).await?);
@@ -169,19 +170,19 @@ async fn still_given<U: HasApiTokens>(
     authentication: &Authentication<U>,
     settings: &Settings,
 ) -> laravel::Result<Vec<String>> {
-    let holder = &authentication.holder;
-    if authentication.token.has_every_ability() && may_grant_all(holder, settings).await? {
+    let token = &authentication.token;
+    let held: Vec<Ability> = settings
+        .abilities
+        .iter()
+        .copied()
+        .filter(|ability| token.can(*ability))
+        .collect();
+    let given = authentication.holder.grantable(held).await?;
+    if token.has_every_ability() && given.len() == settings.abilities.len() {
         return Ok(vec![EVERY_ABILITY.to_owned()]);
     }
 
-    let mut given = Vec::new();
-    for ability in settings.abilities.iter() {
-        if authentication.token.can(*ability) && holder.may_grant(ability).await? {
-            given.push(ability.name().to_owned());
-        }
-    }
-
-    Ok(given)
+    Ok(given.iter().map(|ability| ability.name().to_owned()).collect())
 }
 
 async fn working<U: HasApiTokens>(presented: Presented<'_>) -> laravel::Result<Option<Authentication<U>>> {

@@ -6,10 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## 0.1.1 – 2026-12-05
 
+### Added
+
+- `HasApiTokens::grantable`, which of several abilities the holder may give, for an application that answers them together, such as from the holder's permissions loaded once. It asks `may_grant` for each unless the application implements it.
+
 ### Security
 
-- A token keeps only the abilities its holder may still give. `may_grant` was asked only when a token was issued, so a token kept an ability after its holder lost the right to give it. Now the guard asks `may_grant` on every request, once for each of the token's abilities, and `ApiToken::can`, `RequireAbilities`, `CurrentToken` and `current_token()` see only what is still given: taking a right away from a holder takes it from their tokens with the next request. A token with every ability keeps `*` only while its holder may give every declared ability. An application whose `may_grant` is slow or cached across requests makes it cheap and drops the cache.
-- Failed tokens sent at once no longer pass the limit of 30 a minute per address: each failure is counted and checked in one step, so past the limit they get 429 instead of 401.
+- A token keeps only the abilities its holder may still give. `may_grant` was asked only when a token was issued, so a token kept an ability after its holder lost the right to give it. Now the guard asks `may_grant` on every request, once for each of the token's abilities, and `ApiToken::can`, `RequireAbilities`, `CurrentToken` and `current_token()` see only what is still given: taking a right away from a holder takes it from their tokens with the next request. A token with every ability keeps `*` only while its holder may give every declared ability. If your `may_grant` is slow or cached across requests, make it cheap and drop the cache, or answer the abilities together in `grantable`.
+- Failed tokens sent at once no longer pass the limit of 30 a minute per address. Every token now takes its place in the limit before it is looked up and gives it back when it works, so over the limit nothing is looked up and a working token sent among a burst of guesses gets 429 too. This needs the framework's `laravel-rust-cache` as a direct dependency, for its `Bucket` that gives an attempt back; it is the framework's own copy.
 - The token page answers with `Cache-Control: no-store`, as the JSON answer with a new token already did: right after issuing it holds the token in plain text.
 
 ### Fixed
@@ -17,7 +21,8 @@ All notable changes to this project are documented here. The format follows
 - The README names the `features` table the package's switch needs; without it the package's routes answer 500.
 - The README's listener that revokes tokens on a new password imports `HasApiTokens`, without which it doesn't compile.
 - The README says the limit on failed tokens counts per address, and that behind a proxy the application sets `trust_proxies`, or every client shares the proxy's address.
-- `api-tokens:revoke-all` with a holder that doesn't exist, such as under a misspelt `--kind`, fails and names it instead of reporting 0 tokens revoked.
+- `api-tokens:revoke-all` with a holder that doesn't exist, such as under a misspelt `--kind`, fails and names it instead of reporting 0 tokens revoked. Like `api-tokens:list`, it knows only holders that exist: a deleted holder's tokens go one by one with `api-tokens:revoke <id>`, or with `api-tokens:prune-expired` once they expire.
+- The README says that an application from `laravel new --rust` runs `npx shadcn@latest init` before adding the page's components.
 
 ## 0.1.0 – 2026-12-05
 

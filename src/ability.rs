@@ -120,6 +120,11 @@ impl Abilities {
         self.abilities.iter()
     }
 
+    /// How many abilities the application declares.
+    pub(crate) fn len(&self) -> usize {
+        self.abilities.len()
+    }
+
     /// The ability stored under `name`, if the application declares it.
     pub(crate) fn find(&self, name: &str) -> Option<&Ability> {
         self.abilities.iter().find(|ability| ability.name == name)

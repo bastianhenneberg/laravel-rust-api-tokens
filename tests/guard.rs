@@ -2,6 +2,9 @@ mod common;
 #[path = "common/robot.rs"]
 mod robot;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use common::{READ_POSTS, User, token_for};
 use laravel::model::update;
 use laravel::testing::TestResponse;
@@ -262,17 +265,32 @@ async fn guessing_stops_after_thirty_failures_from_one_address(app: Application)
 }
 
 #[laravel::test(app = common::create)]
-async fn guessing_at_once_stops_after_thirty_failures_too(app: Application) -> laravel::Result<()> {
-    // Well-formed guesses, each looked up, all on their way before the first one fails...
+async fn guesses_arriving_at_once_are_looked_up_only_within_the_limit(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let token = token_for(&ada, &[]).await?;
+    let lookups = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&lookups);
+    laravel::db::listen(move |query| {
+        if query.sql.contains("api_tokens") {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    // 199 guesses with a checksum that fits, so each would be looked up, and a working token last, all at once...
     let guess = checksummed("test", "999999", &"A".repeat(40));
-    let statuses = laravel::task::map(0..60, 60, async |_| {
-        let response = app.get("/api/me").token(&guess).with_ip([203, 0, 113, 7]).await;
+    let tokens: Vec<&str> = std::iter::repeat_n(guess.as_str(), 199)
+        .chain([token.as_str()])
+        .collect();
+    let statuses = laravel::task::map(tokens, 200, async |presented| {
+        let response = app.get("/api/me").token(presented).with_ip([203, 0, 113, 7]).await;
         Ok::<_, laravel::Error>(response.status().as_u16())
     })
     .await?;
 
     assert_eq!(statuses.iter().filter(|status| **status == 401).count(), 30);
-    assert_eq!(statuses.iter().filter(|status| **status == 429).count(), 30);
+    assert_eq!(statuses.iter().filter(|status| **status == 429).count(), 170);
+    assert_eq!(statuses.last(), Some(&429));
+    assert_eq!(lookups.load(Ordering::SeqCst), 30);
 
     Ok(())
 }

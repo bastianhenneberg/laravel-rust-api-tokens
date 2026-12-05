@@ -95,12 +95,12 @@ async fn signed_in<U: HasApiTokens + Authenticatable>(request: &Request) -> lara
         return Ok(None);
     };
     let settings = laravel::resolve::<Settings>().await?;
-    let mut grantable = Vec::new();
-    for ability in settings.abilities.iter() {
-        if user.may_grant(ability).await? {
-            grantable.push(ability.name());
-        }
-    }
+    let grantable = user
+        .grantable(settings.abilities.iter().copied().collect())
+        .await?
+        .iter()
+        .map(Ability::name)
+        .collect();
 
     Ok(Some(Acting {
         kind: user.holder_kind(),

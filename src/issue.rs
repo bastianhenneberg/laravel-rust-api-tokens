@@ -108,18 +108,21 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
         let mut abilities = self.abilities;
         abilities.sort();
         abilities.dedup();
-        for ability in &abilities {
-            let grantable = if ability == EVERY_ABILITY {
-                may_grant_all(self.holder, &settings).await?
+        let mut asked = Vec::new();
+        for name in &abilities {
+            if name == EVERY_ABILITY {
+                asked.extend(settings.abilities.iter().copied());
             } else {
-                let Some(declared) = settings.abilities.find(ability) else {
+                let Some(declared) = settings.abilities.find(name) else {
                     invalid!(abilities => UNKNOWN_ABILITY);
                 };
-                self.holder.may_grant(declared).await?
-            };
-            if !grantable {
-                invalid!(abilities => ABILITY_NOT_GRANTABLE);
+                asked.push(*declared);
             }
+        }
+        asked.sort_unstable_by_key(Ability::name);
+        asked.dedup();
+        if self.holder.grantable(asked.clone()).await?.len() != asked.len() {
+            invalid!(abilities => ABILITY_NOT_GRANTABLE);
         }
 
         let days = self.days.unwrap_or(settings.lifetime_days);
@@ -156,17 +159,6 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
             plain_text_token,
         })
     }
-}
-
-/// Whether `holder` may give a token every ability the application declares.
-pub(crate) async fn may_grant_all(holder: &impl HasApiTokens, settings: &Settings) -> laravel::Result<bool> {
-    for ability in settings.abilities.iter() {
-        if !holder.may_grant(ability).await? {
-            return Ok(false);
-        }
-    }
-
-    Ok(true)
 }
 
 impl<'a, H: HasApiTokens> IntoFuture for PendingToken<'a, H> {

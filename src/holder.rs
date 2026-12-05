@@ -63,6 +63,22 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
         ready(Ok(true))
     }
 
+    /// Which of `abilities` the holder may give a token, in their order. Asks [`may_grant`](Self::may_grant) for
+    /// each, unless the application answers them together, such as from the holder's permissions loaded once. Asked
+    /// on every request a token makes, for the token's abilities, and when a token is issued.
+    fn grantable(&self, abilities: Vec<Ability>) -> impl Future<Output = laravel::Result<Vec<Ability>>> + Send {
+        async move {
+            let mut given = Vec::with_capacity(abilities.len());
+            for ability in abilities {
+                if self.may_grant(&ability).await? {
+                    given.push(ability);
+                }
+            }
+
+            Ok(given)
+        }
+    }
+
     /// A new token named `name`, such as "iPhone", issued when awaited.
     ///
     /// ```ignore

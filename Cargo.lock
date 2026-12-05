@@ -1708,6 +1708,7 @@ version = "0.1.1"
 dependencies = [
  "crc",
  "laravel-rust",
+ "laravel-rust-cache",
  "serde",
  "serde_json",
  "sha2",
