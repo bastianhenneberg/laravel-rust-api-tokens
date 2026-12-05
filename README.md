@@ -336,7 +336,7 @@ After `cargo update`, run `laravel api-tokens:ui` with `ui`, so the page in `res
 
 - **No cookies.** Tokens are for programs and devices; a single-page application of your own signs in with the session.
 - **One holder type per guard.** A route takes the tokens of one kind of holder.
-- **Bound to an internal crate of the framework.** The failed-attempts limit uses `Bucket` from `laravel-rust-cache`, which the framework calls internal: no public API takes an attempt and gives it back, and a counter in the cache costs a burst of 200 guesses about 60 seconds and 20,000 cache queries with the database store. The requirement is the same as for `laravel-rust`, so Cargo takes the framework's own copy and the limit counts in the application's default cache store. Every framework patch is checked against it, and CI tests the oldest `laravel-rust` the package allows.
+- **Bound to the framework's rate limiter.** The limit on failed tokens takes and gives back attempts with `Bucket` from `laravel-rust-cache`, which the framework brings but doesn't re-export. The package asks for the same version as `laravel-rust`, so it is the framework's own copy, counting in the application's default cache store, and checks it with every framework release. Like `laravel::rate_limit`, the limit allows its 30 attempts at once and then gives one back every two seconds.
 
 ## Developing
 

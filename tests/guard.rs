@@ -247,6 +247,26 @@ async fn guessing_stops_after_thirty_failures_from_one_address(app: Application)
         .await
         .assert_ok();
 
+    // One attempt comes back every two seconds...
+    app.travel(1.seconds());
+    app.get("/api/me")
+        .token(&token)
+        .with_ip([203, 0, 113, 5])
+        .await
+        .assert_too_many_requests();
+    app.travel(1.seconds());
+    app.get("/api/me")
+        .token(&token)
+        .with_ip([203, 0, 113, 5])
+        .await
+        .assert_ok();
+    assert_invalid_token(&app.get("/api/me").token("test_1_wrong").with_ip([203, 0, 113, 5]).await);
+    app.get("/api/me")
+        .token(&token)
+        .with_ip([203, 0, 113, 5])
+        .await
+        .assert_too_many_requests();
+
     Ok(())
 }
 

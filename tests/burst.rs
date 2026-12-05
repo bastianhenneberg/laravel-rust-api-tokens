@@ -19,7 +19,7 @@ async fn guesses_arriving_at_once_are_looked_up_only_within_the_limit(app: Appli
     let lookups = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&lookups);
     laravel::db::listen(move |query| {
-        if query.sql.contains("api_tokens") {
+        if query.sql.to_lowercase().starts_with("select") && query.sql.contains("api_tokens") {
             counted.fetch_add(1, Ordering::SeqCst);
         }
     });
@@ -35,10 +35,18 @@ async fn guesses_arriving_at_once_are_looked_up_only_within_the_limit(app: Appli
     })
     .await?;
 
-    assert_eq!(statuses.iter().filter(|status| **status == 401).count(), 30);
-    assert_eq!(statuses.iter().filter(|status| **status == 429).count(), 170);
-    assert_eq!(statuses.last(), Some(&429));
-    assert_eq!(lookups.load(Ordering::SeqCst), 30);
+    // The working token may take a place among the first 30 and give it back to a guess still waiting, or arrive
+    // after them: either way no more than 30 guesses are looked up, and nothing past the limit...
+    let (guesses, working) = statuses.split_at(199);
+    let failed = guesses.iter().filter(|status| **status == 401).count();
+    let worked = usize::from(working == [200]);
+    assert!(working == [200] || working == [429], "{working:?}");
+    assert_eq!(guesses.iter().filter(|status| **status == 429).count(), 199 - failed);
+    assert!(
+        failed <= 30 && failed + worked >= 30,
+        "{failed} failed, {worked} worked"
+    );
+    assert_eq!(lookups.load(Ordering::SeqCst), failed + worked);
 
     Ok(())
 }

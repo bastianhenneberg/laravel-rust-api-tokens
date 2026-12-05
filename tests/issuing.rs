@@ -117,7 +117,20 @@ async fn abilities_are_kept_once_each_in_order(_app: Application) -> laravel::Re
 async fn a_name_is_required_short_and_without_invisible_characters(_app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
 
-    for name in ["   ", &"x".repeat(256), "evil\u{202E}name", "nul\0"] {
+    let refused_names = [
+        "   ",
+        &"x".repeat(256),
+        "evil\u{202E}name",
+        "nul\0",
+        "line\u{2028}break",
+        "para\u{2029}graph",
+        "\u{115F}",
+        "\u{1160}",
+        "\u{3164}",
+        "\u{FFA0}",
+        "\u{2800}",
+    ];
+    for name in refused_names {
         let refused = ada.create_token(name).await;
         assert!(refusal(refused, "name").is_some(), "{name:?}");
     }
