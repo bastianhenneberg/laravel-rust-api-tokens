@@ -167,6 +167,22 @@ use laravel_rust_api_tokens::HasApiTokens;
 
 Das erfasst `Auth::update_password` und jedes andere Speichern des Passworts. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; widerrufe sie also dort, wo ein Inhaber gelöscht wird: `user.revoke_tokens()`. Die Tokens eines gelöschten Inhabers öffnen ohnehin nichts, und das Aufräumen entfernt sie nach ihrem Ablauf. Plane `api-tokens:prune-expired` täglich ein, um abgelaufene Tokens wegzuräumen. `api-tokens:list` und `api-tokens:revoke-all` kennen nur Inhaber, die es gibt; ein Token eines gelöschten Inhabers widerrufst du früher mit `api-tokens:revoke <id>`.
 
+Für viele Inhaber auf einmal gibt es zwei Funktionen, jede mit einer Abfrage, gleich wie viele Inhaber und Arten. Die Art jedes Inhabers kommt aus seinem `holder_kind()`, nie aus einer Zeichenkette; die Tokens einer anderen Art mit demselben Schlüssel bleiben also unberührt:
+
+- `revoke_tokens_of(&holders)` widerruft all ihre Tokens und gibt zurück, wie viele es waren, etwa für die Konten, die ein Aufräumen löscht. Lade sie, bevor du sie löschst, oder lass sie dir vom `DELETE … RETURNING *` zurückgeben.
+- `token_use_of(&holders)` sagt für jeden Inhaber, in ihrer Reihenfolge, wie viele Tokens er hat (`count`, abgelaufene mitgezählt) und wann eines zuletzt benutzt wurde (`last_used_at`), etwa für eine Seite mit Dienstkonten.
+
+```rust
+use laravel_rust_api_tokens::token_use_of;
+
+let used = token_use_of(&accounts).await?;
+for (account, used) in accounts.iter().zip(used) {
+    // used.count, used.last_used_at
+}
+```
+
+Ob ein Token alles darf, auch was die Anwendung später deklariert, sagt `token.has_every_ability()`. Frag das, statt selbst nach `*` in `abilities` zu suchen.
+
 ## 6. Einschalten
 
 Die Routen des Pakets antworten, solange das Feature-Flag `api_tokens` an ist, und das ist es von Anfang an. Schalte es aus, und sie antworten mit 404, während jedes Token weiter funktioniert:

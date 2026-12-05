@@ -167,6 +167,22 @@ use laravel_rust_api_tokens::HasApiTokens;
 
 This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so revoke them where a holder is deleted: `user.revoke_tokens()`. A deleted holder's tokens open nothing anyway, and pruning clears them out once they expire. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired. `api-tokens:list` and `api-tokens:revoke-all` know only holders that exist; revoke a deleted holder's token sooner with `api-tokens:revoke <id>`.
 
+For many holders at once there are two functions, each with one query however many holders and kinds. Each holder's kind comes from its `holder_kind()`, never from a string, so the tokens of another kind with the same key stay untouched:
+
+- `revoke_tokens_of(&holders)` revokes all their tokens and returns how many, such as for the accounts a clean-up deletes. Load them before you delete them, or have the `DELETE … RETURNING *` hand them back.
+- `token_use_of(&holders)` tells, for each holder in their order, how many tokens it has (`count`, expired ones too) and when one was last used (`last_used_at`), such as for a page of service accounts.
+
+```rust
+use laravel_rust_api_tokens::token_use_of;
+
+let used = token_use_of(&accounts).await?;
+for (account, used) in accounts.iter().zip(used) {
+    // used.count, used.last_used_at
+}
+```
+
+Whether a token may do everything, also what the application declares later, is `token.has_every_ability()`. Ask it rather than looking for `*` among `abilities` yourself.
+
 ## 6. Switch it on
 
 The package's routes answer while the feature flag `api_tokens` is on, which it is by default. Switch it off, and they answer 404 while every token keeps working:

@@ -39,7 +39,7 @@ use laravel::prelude::*;
 
 pub use ability::{Abilities, Ability};
 pub use guard::{ApiTokenGuard, Authentication, CurrentToken, Rejection, authenticate, current_token};
-pub use holder::{HasApiTokens, USER, stored_holder_id};
+pub use holder::{HasApiTokens, TokenUse, USER, revoke_tokens_of, stored_holder_id, token_use_of};
 pub use issue::{NewAccessToken, PendingToken, PlainTextToken};
 pub use menu::{MenuItem, menu};
 pub use messages::{
@@ -178,19 +178,6 @@ pub fn routes(route: &mut Router) {
         route.delete("/api-tokens", tokens::destroy_all);
         route.delete("/api-tokens/{api_token}", tokens::destroy);
     });
-}
-
-/// Revokes every token of the holders of `kind` with these stored keys. Returns how many there were.
-pub(crate) async fn revoke_all_of(kind: &str, ids: &[i64]) -> laravel::Result<u64> {
-    if ids.is_empty() {
-        return Ok(0);
-    }
-
-    ApiToken::query()
-        .filter(ApiToken::holder_type.eq(kind))
-        .filter(ApiToken::holder_id.is_in(ids.to_vec()))
-        .delete()
-        .await
 }
 
 /// Deletes the tokens that expired more than `hours` ago, as `api-tokens:prune-expired` does. Returns how many.

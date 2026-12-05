@@ -5,10 +5,11 @@ mod robot;
 use common::{ADMINISTER, READ_POSTS, User, WRITE_POSTS, token_for};
 use laravel::model::update;
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
 use laravel_rust_api_tokens::{
     ABILITY_NOT_GRANTABLE, Ability, ApiToken, HasApiTokens, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS, UNKNOWN_ABILITY,
-    stored_holder_id,
+    revoke_tokens_of, stored_holder_id, token_use_of,
 };
 use robot::Robot;
 
@@ -214,6 +215,14 @@ async fn a_holder_whose_key_doesnt_fit_a_signed_64_bit_integer_gets_no_token(_ap
     assert!(listed.to_string().contains("signed 64-bit integer"), "{listed}");
     let unstored = stored_holder_id(&beyond).expect_err("a key beyond i64");
     assert!(unstored.to_string().contains("signed 64-bit integer"), "{unstored}");
+    let unread = token_use_of(std::slice::from_ref(&beyond))
+        .await
+        .expect_err("the use of a key beyond i64");
+    assert!(unread.to_string().contains("signed 64-bit integer"), "{unread}");
+    let unrevoked = revoke_tokens_of(&[beyond])
+        .await
+        .expect_err("revoking a key beyond i64");
+    assert!(unrevoked.to_string().contains("signed 64-bit integer"), "{unrevoked}");
     assert_eq!(stored_holder_id(&Robot(42))?, 42);
     assert_eq!(ApiToken::query().count().await?, 0);
 
@@ -251,6 +260,62 @@ async fn pruning_deletes_tokens_long_expired(app: Application) -> laravel::Resul
     app.travel(1.days());
     assert_eq!(laravel_rust_api_tokens::prune_expired(24).await?, 1);
     assert_eq!(ada.tokens().await?[0].name, "long");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_use_of_many_holders_tokens_is_read_at_once_in_their_order(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let cleo = User::named("Cleo").await?;
+    let robot = Robot::numbered(ada.id);
+    let in_use = ada.create_token("used").await?.token;
+    ada.create_token("unused").await?;
+    ada.create_token("expired").expires_in_days(1).await?;
+    cleo.create_token("cleo's").await?;
+    robot.create_token("robot's").await?;
+    let earlier = laravel::now().minus(2.hours()).timestamp();
+    ApiToken::query()
+        .filter(ApiToken::id.eq(in_use.id))
+        .update()
+        .last_used_at(earlier)
+        .await?;
+    app.travel(2.days());
+
+    let use_of_each = token_use_of(&[bob, ada.clone(), cleo, ada]).await?;
+
+    let counted: Vec<(u64, Option<Timestamp>)> =
+        use_of_each.iter().map(|used| (used.count, used.last_used_at)).collect();
+    assert_eq!(counted, [(0, None), (3, Some(earlier)), (1, None), (3, Some(earlier))]);
+    assert_eq!(token_use_of(&[robot]).await?[0].count, 1);
+    assert_eq!(token_use_of::<User>(&[]).await?.len(), 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_tokens_of_many_holders_are_revoked_at_once_and_only_theirs(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let cleo = User::named("Cleo").await?;
+    let robot = Robot::numbered(ada.id);
+    ada.create_token("one").await?;
+    ada.create_token("two").await?;
+    bob.create_token("bob's").await?;
+    cleo.create_token("cleo's").await?;
+    robot.create_token("robot's").await?;
+
+    assert_eq!(revoke_tokens_of(&[ada.clone(), bob.clone()]).await?, 3);
+
+    assert!(ada.tokens().await?.is_empty());
+    assert!(bob.tokens().await?.is_empty());
+    assert_eq!(cleo.tokens().await?.len(), 1);
+    assert_eq!(robot.tokens().await?[0].name, "robot's");
+    assert_eq!(revoke_tokens_of(std::slice::from_ref(&robot)).await?, 1);
+    assert_eq!(cleo.tokens().await?.len(), 1);
+    assert_eq!(revoke_tokens_of::<User>(&[]).await?, 0);
 
     Ok(())
 }

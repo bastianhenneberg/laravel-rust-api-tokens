@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.1 – unreleased
+
+### Added
+
+- `revoke_tokens_of(&holders)` revokes the tokens of many holders at once, such as of the accounts a clean-up deletes, with one query and returns how many there were. `token_use_of(&holders)` reads for each holder, in their order, how many tokens it has and when one was last used, as a `TokenUse`, with one query, such as for a page of service accounts. Both take the holders themselves, so each holder's kind comes from its `holder_kind()` and can't name another kind's tokens, also when one type, such as an enum of users and service accounts, stands for several kinds. Applications no longer need to query `api_tokens` themselves for either.
+- The README points to `ApiToken::has_every_ability()` for telling a token given every ability, rather than looking for the stored `*`.
+
 ## 0.2.0 – 2026-12-05
 
 ### Changed (breaking)

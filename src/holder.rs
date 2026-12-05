@@ -1,6 +1,11 @@
 //! Whoever holds tokens: the application's users, and perhaps service accounts.
 
+use std::collections::{BTreeMap, HashMap};
 use std::future::ready;
+
+use laravel::db::{self, col};
+use laravel::time::Timestamp;
+use serde::Serialize;
 
 use crate::{Ability, ApiToken, PendingToken};
 
@@ -28,8 +33,9 @@ pub const USER: &str = "user";
 /// ```
 ///
 /// Tokens keep their holder's kind and key, not a foreign key, so nothing deletes them along with a holder: revoke
-/// them where holders are deleted, with [`revoke_tokens`](HasApiTokens::revoke_tokens). A deleted holder's tokens
-/// already open nothing, and `api-tokens:prune-expired` clears them out once they expire.
+/// them where holders are deleted, with [`revoke_tokens`](HasApiTokens::revoke_tokens), or [`revoke_tokens_of`] for
+/// many at once. A deleted holder's tokens already open nothing, and `api-tokens:prune-expired` clears them out once
+/// they expire.
 pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// The type of its key: `u64` in an application from `laravel new --rust`, `i64` where the models say so. Tokens
     /// store it as a signed 64-bit `holder_id`; a key that doesn't fit there can't hold a token.
@@ -100,9 +106,7 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// Revokes every token of the holder, such as when their password changes or they sign in on a new device.
     /// Returns how many there were.
     fn revoke_tokens(&self) -> impl Future<Output = laravel::Result<u64>> + Send {
-        let (kind, id) = (self.holder_kind(), stored_holder_id(self));
-
-        async move { crate::revoke_all_of(kind, &[id?]).await }
+        revoke_tokens_of(std::slice::from_ref(self))
     }
 }
 
@@ -116,6 +120,100 @@ pub fn stored_holder_id(holder: &impl HasApiTokens) -> laravel::Result<i64> {
         .token_holder_id()
         .try_into()
         .map_err(|_too_large| laravel::Error::msg("A token holder's key must fit a signed 64-bit integer."))
+}
+
+/// How a holder's tokens are used, from [`token_use_of`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct TokenUse {
+    /// How many tokens the holder has, expired ones too, as [`tokens`](HasApiTokens::tokens) lists them.
+    pub count: u64,
+    /// When a client last used one of them; `None` while none was used.
+    pub last_used_at: Option<Timestamp>,
+}
+
+/// How the tokens of each of `holders` are used, in their order, such as for a list of service accounts: one query
+/// for all of them, whatever their kinds. A holder without tokens has a `count` of 0.
+///
+/// ```ignore
+/// let used = token_use_of(&accounts).await?;
+///
+/// for (account, used) in accounts.iter().zip(used) {
+///     println!("{}: {} tokens, last used {:?}", account.name, used.count, used.last_used_at);
+/// }
+/// ```
+///
+/// # Errors
+///
+/// When the tokens can't be read, or a holder's key doesn't fit a signed 64-bit integer.
+pub async fn token_use_of<H: HasApiTokens>(holders: &[H]) -> laravel::Result<Vec<TokenUse>> {
+    let stored = stored_holders(holders)?;
+    if stored.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let used: HashMap<(String, i64), TokenUse> = db::table("api_tokens")
+        .select(("holder_type", "holder_id", col("*").count(), col("last_used_at").max()))
+        .filter(held_by_any(&stored))
+        .group_by(["holder_type", "holder_id"])
+        .get::<(String, i64, i64, Option<Timestamp>)>()
+        .await?
+        .into_iter()
+        .map(|(kind, id, count, last_used_at)| {
+            let count = count.unsigned_abs();
+
+            ((kind, id), TokenUse { count, last_used_at })
+        })
+        .collect();
+
+    Ok(stored
+        .into_iter()
+        .map(|(kind, id)| used.get(&(kind.to_owned(), id)).copied().unwrap_or_default())
+        .collect())
+}
+
+/// Revokes every token of `holders`, such as of the accounts a clean-up deletes. Returns how many there were.
+///
+/// One query, whatever their kinds. Each holder's kind comes from its [`holder_kind`](HasApiTokens::holder_kind), so
+/// the tokens of another kind with the same key stay.
+///
+/// ```ignore
+/// let deleted = User::query().filter(User::is_active.eq(false)).get().await?;
+/// revoke_tokens_of(&deleted).await?;
+/// ```
+///
+/// # Errors
+///
+/// When the tokens can't be deleted, or a holder's key doesn't fit a signed 64-bit integer.
+pub async fn revoke_tokens_of<H: HasApiTokens>(holders: &[H]) -> laravel::Result<u64> {
+    let stored = stored_holders(holders)?;
+    if stored.is_empty() {
+        return Ok(0);
+    }
+
+    ApiToken::query().filter(held_by_any(&stored)).delete().await
+}
+
+/// Each holder's kind and key as its tokens store them.
+fn stored_holders<H: HasApiTokens>(holders: &[H]) -> laravel::Result<Vec<(&'static str, i64)>> {
+    holders
+        .iter()
+        .map(|holder| Ok((holder.holder_kind(), stored_holder_id(holder)?)))
+        .collect()
+}
+
+/// The tokens of any of these holders: for each kind, its keys in one list.
+fn held_by_any(holders: &[(&'static str, i64)]) -> db::Condition {
+    let mut keys_by_kind: BTreeMap<&str, Vec<i64>> = BTreeMap::new();
+    for &(kind, id) in holders {
+        keys_by_kind.entry(kind).or_default().push(id);
+    }
+
+    db::any(
+        keys_by_kind
+            .into_iter()
+            .map(|(kind, ids)| ApiToken::holder_type.eq(kind) & ApiToken::holder_id.is_in(ids)),
+    )
 }
 
 /// Which of `asked` the holder may give, from [`HasApiTokens::grantable`]: only abilities that were asked, each once,
