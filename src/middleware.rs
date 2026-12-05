@@ -5,7 +5,8 @@ use laravel::http::{Middleware, Next};
 use laravel::prelude::*;
 
 use crate::Ability;
-use crate::guard::{MISSING_ABILITY, Rejection, current_token};
+use crate::guard::{Rejection, current_token};
+use crate::messages::MISSING_ABILITY;
 use crate::settings::Settings;
 
 /// Lets a request through only when its token has the abilities a route needs; put it after the guard.

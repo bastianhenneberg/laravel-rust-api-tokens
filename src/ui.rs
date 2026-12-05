@@ -264,11 +264,14 @@ pub fn assert_ui_current(resources_js: impl AsRef<Path>) {
         .map(|(path, _)| (*path).to_owned())
         .collect();
     for folder in FOLDERS {
-        outdated.extend(
-            files_in(&root.join(folder), folder)
-                .into_iter()
-                .filter(|path| !FILES.iter().any(|(file, _)| file == path)),
-        );
+        match files_in(&root.join(folder), folder) {
+            Ok(files) => outdated.extend(
+                files
+                    .into_iter()
+                    .filter(|path| !FILES.iter().any(|(file, _)| file == path)),
+            ),
+            Err(error) => outdated.push(format!("{folder} ({error})")),
+        }
     }
 
     assert!(
@@ -280,20 +283,26 @@ pub fn assert_ui_current(resources_js: impl AsRef<Path>) {
     );
 }
 
-/// The files below `folder`, by their path under `resources/js` (`prefix` is `folder`'s).
-fn files_in(folder: &Path, prefix: &str) -> Vec<String> {
-    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+/// The files below `folder`, by their path under `resources/js` (`prefix` is `folder`'s). A symbolic link counts as a
+/// file, whatever it points to.
+fn files_in(folder: &Path, prefix: &str) -> io::Result<Vec<String>> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let path = format!("{prefix}/{}", entry.file_name().to_string_lossy());
+        if entry.file_type()?.is_dir() {
+            files.extend(files_in(&entry.path(), &path)?);
+        } else {
+            files.push(path);
+        }
+    }
 
-    entries
-        .flat_map(|entry| {
-            let path = format!("{prefix}/{}", entry.file_name().to_string_lossy());
-            if entry.path().is_dir() {
-                files_in(&entry.path(), &path)
-            } else {
-                vec![path]
-            }
-        })
-        .collect()
+    Ok(files)
 }
 
 #[cfg(test)]
@@ -301,16 +310,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_list_names_every_file_of_the_package_folders() {
+    fn the_list_names_every_file_of_the_package_folders() -> io::Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/js");
-        let mut on_disk: Vec<String> = FOLDERS
-            .iter()
-            .flat_map(|folder| files_in(&root.join(folder), folder))
-            .collect();
+        let mut on_disk = Vec::new();
+        for folder in FOLDERS {
+            on_disk.extend(files_in(&root.join(folder), folder)?);
+        }
         on_disk.sort();
         let listed: Vec<&str> = FILES.iter().map(|(path, _)| *path).collect();
 
         assert_eq!(on_disk, listed);
+        Ok(())
     }
 
     #[test]

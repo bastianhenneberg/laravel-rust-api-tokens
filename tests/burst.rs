@@ -61,6 +61,11 @@ async fn guesses_sent_at_once_are_looked_up_only_as_many_at_once_as_allowed(app:
     assert_eq!(me(&app, &token, [203, 0, 113, 7]).await, 429);
     assert_eq!(lookups.load(Ordering::SeqCst), looked_up);
 
+    // ...and every failure counted, so a minute later the address still waits...
+    app.travel(61.seconds());
+    assert_eq!(me(&app, &token, [203, 0, 113, 7]).await, 429);
+    assert_eq!(lookups.load(Ordering::SeqCst), looked_up);
+
     // ...while another address goes on as before.
     assert_eq!(me(&app, &token, [203, 0, 113, 8]).await, 200);
 

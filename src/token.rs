@@ -1,7 +1,5 @@
 //! The stored token.
 
-use std::fmt::Write as _;
-
 use laravel::db::Json;
 use laravel::model::model;
 use laravel::prelude::*;
@@ -139,14 +137,7 @@ impl std::fmt::Debug for SecretHash {
 
 /// How a secret is stored: SHA-256, in lowercase hex.
 pub(crate) fn hash(secret: &str) -> SecretHash {
-    SecretHash(
-        Sha256::digest(secret.as_bytes())
-            .iter()
-            .fold(String::with_capacity(64), |mut hex, byte| {
-                let _ = write!(hex, "{byte:02x}");
-                hex
-            }),
-    )
+    SecretHash(hex::encode(Sha256::digest(secret)))
 }
 
 #[cfg(test)]

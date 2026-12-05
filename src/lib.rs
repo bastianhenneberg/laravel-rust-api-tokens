@@ -21,6 +21,7 @@ mod guard;
 mod holder;
 mod issue;
 mod menu;
+mod messages;
 mod middleware;
 mod plain;
 mod settings;
@@ -37,39 +38,19 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 pub use ability::{Abilities, Ability};
-pub use guard::{
-    ApiTokenGuard, Authentication, CurrentToken, MISSING_ABILITY, Rejection, SEVERAL_TOKENS, TOKEN_IN_URL,
-    UNAUTHENTICATED, authenticate, current_token,
-};
+pub use guard::{ApiTokenGuard, Authentication, CurrentToken, Rejection, authenticate, current_token};
 pub use holder::{HasApiTokens, USER};
-pub use issue::{
-    ABILITY_NOT_GRANTABLE, LIFETIME_OUT_OF_RANGE, NewAccessToken, PendingToken, TOO_MANY_TOKENS, UNKNOWN_ABILITY,
-};
+pub use issue::{NewAccessToken, PendingToken};
 pub use menu::{MenuItem, menu};
+pub use messages::{
+    ABILITY_NOT_GRANTABLE, LIFETIME_OUT_OF_RANGE, MESSAGES, MISSING_ABILITY, SEVERAL_TOKENS, TOKEN_IN_URL,
+    TOO_MANY_TOKENS, UNAUTHENTICATED, UNKNOWN_ABILITY,
+};
 pub use middleware::RequireAbilities;
 pub use switch::management;
 pub use token::ApiToken;
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
-
-/// Every message the package answers with, by a name with the package's prefix.
-///
-/// A name is `api_tokens_` and its constant's name in lowercase, such as `api_tokens_too_many_tokens`, so it can't
-/// collide with another package's in the application's translations.
-///
-/// They are the errors of the guard, the middleware and issuing, as English sentences. An application translates
-/// them by their text, such as by handing this list to its translations, so a new message in an update is never
-/// missed.
-pub const MESSAGES: &[(&str, &str)] = &[
-    ("api_tokens_unauthenticated", UNAUTHENTICATED),
-    ("api_tokens_token_in_url", TOKEN_IN_URL),
-    ("api_tokens_several_tokens", SEVERAL_TOKENS),
-    ("api_tokens_missing_ability", MISSING_ABILITY),
-    ("api_tokens_too_many_tokens", TOO_MANY_TOKENS),
-    ("api_tokens_unknown_ability", UNKNOWN_ABILITY),
-    ("api_tokens_ability_not_grantable", ABILITY_NOT_GRANTABLE),
-    ("api_tokens_lifetime_out_of_range", LIFETIME_OUT_OF_RANGE),
-];
 
 use crate::acting::Holders;
 use crate::plain::WithoutChecksum;
@@ -188,7 +169,7 @@ impl ServiceProvider for ApiTokensServiceProvider {
 ///
 /// Issuing a token asks for the user's password and is limited to 6 attempts a minute.
 pub fn routes(route: &mut Router) {
-    route.middleware(switch::WhileSwitchedOn).group(|route| {
+    route.middleware(switch::while_switched_on()).group(|route| {
         route.get("/api-tokens", tokens::index);
         route
             .post("/api-tokens", tokens::store)

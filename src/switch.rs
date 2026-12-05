@@ -1,7 +1,6 @@
 //! The package's one switch: whether the routes for looking after one's tokens answer.
 
-use laravel::feature::{self, flag};
-use laravel::http::{Middleware, Next, Request, Response};
+use laravel::feature::{RequireFeature, flag};
 
 /// The switch for the routes with which users look after their own tokens, stored application-wide under
 /// `api_tokens`, on unless switched off.
@@ -21,13 +20,7 @@ pub fn management() -> bool {
     true
 }
 
-#[derive(Debug)]
-pub(crate) struct WhileSwitchedOn;
-
-impl Middleware for WhileSwitchedOn {
-    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        laravel::abort_unless(feature::active(management).await?, 404)?;
-
-        Ok(next.run(request).await)
-    }
+/// Lets the package's routes answer while [`management`] is on, and `404` otherwise.
+pub(crate) fn while_switched_on() -> RequireFeature<management> {
+    RequireFeature::new(management).otherwise(async || laravel::abort(404))
 }

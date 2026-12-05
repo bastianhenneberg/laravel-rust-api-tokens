@@ -80,7 +80,7 @@ Application::configure()
 | `abilities(..)` | none | The abilities a token may get, each name once. A label is the text or a key of your translations. |
 | `lifetime_in_days(..)` | 90 | How long a token works unless its holder picks another lifetime. |
 | `max_lifetime_in_days(..)` | 365 | How long a token may work at most. |
-| `max_tokens_per_holder(..)` | 20 | How many working tokens a holder may have at once. |
+| `max_tokens_per_holder(..)` | 20 | How many working tokens a holder may have at once, also when several are issued at the same moment. |
 | `max_lookups_at_once(..)` | 100 | How many tokens from one address are looked up at once; more at the same moment get 429, working ones too. |
 | `accept_tokens_without_checksum()` | off | Only for moving over from tokens of your own, see [Moving over](#moving-over). |
 
@@ -221,7 +221,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 }
 ```
 
-`CurrentToken` is the token the request came with; `current_token()` asks for it anywhere in the request. Its id is in the request's context as `api_token_id`, so it reaches your logs and queued jobs.
+`CurrentToken` is the token the request came with; `current_token()` asks for it anywhere in the request. Its id is in the request's context as `api_token_id`, so it reaches your logs and those of the jobs the request dispatches. The token itself stays with the request: in a queued job `current_token()` is `None`, and nothing written into the context lets a request in.
 
 | The request | The answer |
 | --- | --- |
@@ -231,7 +231,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | More than 30 failed tokens a minute from one address, or more tokens at once than `max_lookups_at_once` | 429, `Retry-After` |
 
-The limit of 30 failed tokens a minute counts per address, as `request.ip()` gives it: over it, every token gets `429` with `Retry-After` without being looked up, working ones too, and the limit gives one attempt back every two seconds. Every failed token counts, also one looked up past the limit because it arrived at the same moment as others: after a burst, an address stays locked as long as its failures call for, about two seconds for each one over the limit. Besides, at most 100 tokens from one address are looked up at once: more at the same moment get `429` as well, working ones included. A working token gives its place back when its lookup ends, so clients that send in parallel from one address, such as agents behind a NAT, get in up to that number. A failed one keeps its place, and the places come back over the minute, so guesses sent at once stop after about 100 lookups. Behind a load balancer or another proxy, tell the framework which proxies to trust, or every client shares the proxy's address and 30 broken tokens from anyone lock out everyone:
+The limit of 30 failed tokens a minute counts per address, as `request.ip()` gives it: over it, every token gets `429` with `Retry-After` without being looked up, working ones too, and the limit gives one attempt back every two seconds. Every failed token counts, also one looked up past the limit because it arrived at the same moment as others: after a burst, an address stays locked as long as its failures call for, about two seconds for each one over the limit. A token whose shape or checksum is wrong fails without being looked up and doesn't count, so a client sending a broken token locks nobody out. Besides, at most 100 tokens from one address are looked up at once: more at the same moment get `429` as well, working ones included. A working token gives its place back when its lookup ends, also when its client goes away during it; only one that goes away in the very moment its place is being taken leaves that place to come back over the minute, as a failed one does. So clients that send in parallel from one address, such as agents behind a NAT, get in up to that number. A failed one keeps its place, and the places come back over the minute, so guesses sent at once stop after about 100 lookups. Behind a load balancer or another proxy, tell the framework which proxies to trust, or every client shares the proxy's address and 30 failed tokens from anyone lock out everyone:
 
 ```rust,ignore
 .with_middleware(|middleware, _| {
@@ -337,6 +337,7 @@ After `cargo update`, run `laravel api-tokens:ui` with `ui`, so the page in `res
 
 - **No cookies.** Tokens are for programs and devices; a single-page application of your own signs in with the session.
 - **One holder type per guard.** A route takes the tokens of one kind of holder.
+- **The limit on a holder's tokens holds per database.** Tokens are counted and stored in one transaction, under an advisory lock for the holder on PostgreSQL and a lock on the holder's tokens and the gap after them on MySQL and MariaDB; SQLite writes one transaction at a time. On MySQL and MariaDB that gap lock needs the default isolation level, `REPEATABLE READ`. The tests run on PostgreSQL.
 - **Bound to the framework's rate limiter.** The limit on lookups at once takes and gives back places with `Bucket` from `laravel-rust-cache`, which the framework brings but doesn't re-export. The package asks for the same version as `laravel-rust`, so it is the framework's own copy, counting in the application's default cache store, and checks it with every framework release. Failed tokens count with `laravel::rate_limit`, which allows its 30 attempts at once and then gives one back every two seconds. With the database cache store, tokens arriving at once from one address cost some 50 cache queries each, and up to some 200 when hundreds arrive together, as the places they take and give back keep changing under each other; a token whose place or failure can't be counted for that reason gets `429` with `Retry-After: 1`.
 
 ## Developing

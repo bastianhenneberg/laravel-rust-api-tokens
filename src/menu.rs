@@ -1,5 +1,6 @@
 //! The package's page for the application's menu, as data: where it shows up is the application's decision.
 
+use laravel::feature::Feature;
 use laravel::prelude::*;
 use serde::Serialize;
 
@@ -23,6 +24,6 @@ pub fn menu() -> laravel::Result<Vec<MenuItem>> {
     Ok(vec![MenuItem {
         label: "api-tokens.title",
         href: route!(crate::tokens::index)?,
-        flag: "api_tokens",
+        flag: <crate::management as Feature>::NAME,
     }])
 }

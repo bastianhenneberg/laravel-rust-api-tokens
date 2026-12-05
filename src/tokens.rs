@@ -51,23 +51,30 @@ async fn signed_in(request: &Request) -> laravel::Result<Acting> {
     (holders.signed_in)(request).await?.ok_or_else(|| laravel::abort(401))
 }
 
+/// What a change in the browser says, by the key of its wording in `vendor/api-tokens/toasts.ts`.
+#[cfg(feature = "ui")]
+#[derive(Clone, Copy, Serialize)]
+enum Toast {
+    #[serde(rename = "api-tokens.created")]
+    Created,
+    #[serde(rename = "api-tokens.revoked")]
+    Revoked,
+    #[serde(rename = "api-tokens.all_revoked")]
+    AllRevoked,
+}
+
+/// A toast as the application shows it: `{ "type": "success", "message": … }`.
 #[cfg(feature = "ui")]
 #[derive(Serialize)]
-struct Toast {
-    r#type: &'static str,
-    message: &'static str,
+#[serde(tag = "type", rename = "success")]
+struct Success {
+    message: Toast,
 }
 
 /// After a change in the browser: the token page, with a toast saying what happened.
 #[cfg(feature = "ui")]
-fn back_to_page(message: &'static str) -> laravel::Result<Response> {
-    inertia::flash(
-        "toast",
-        Toast {
-            r#type: "success",
-            message,
-        },
-    )?;
+fn back_to_page(toast: Toast) -> laravel::Result<Response> {
+    inertia::flash("toast", Success { message: toast })?;
 
     Ok(redirect!(index).into_response())
 }
@@ -159,6 +166,14 @@ impl Row {
     }
 }
 
+/// A token just issued, as the page shows it once.
+#[cfg(feature = "ui")]
+#[derive(Serialize)]
+struct Shown<'a> {
+    name: &'a str,
+    plain_text_token: &'a str,
+}
+
 /// A token just issued, as a JSON client gets it.
 #[derive(Serialize)]
 struct Issued {
@@ -182,9 +197,12 @@ pub async fn store(input: ValidRequest<NewToken>) -> laravel::Result<Response> {
     if !request.wants_json() {
         inertia::flash(
             "api_token",
-            serde_json::json!({ "name": issued.token.name, "plain_text_token": issued.plain_text_token }),
+            Shown {
+                name: &issued.token.name,
+                plain_text_token: &issued.plain_text_token,
+            },
         )?;
-        return back_to_page("api-tokens.created");
+        return back_to_page(Toast::Created);
     }
 
     Ok(laravel::http::Created(Issued {
@@ -203,7 +221,7 @@ pub async fn destroy(token: ApiToken, request: Request) -> laravel::Result<Respo
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
-        return back_to_page("api-tokens.revoked");
+        return back_to_page(Toast::Revoked);
     }
 
     Ok(NoContent.into_response())
@@ -216,7 +234,7 @@ pub async fn destroy_all(request: Request) -> laravel::Result<Response> {
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
-        return back_to_page("api-tokens.all_revoked");
+        return back_to_page(Toast::AllRevoked);
     }
 
     Ok(NoContent.into_response())

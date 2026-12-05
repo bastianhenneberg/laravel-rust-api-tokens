@@ -80,7 +80,7 @@ Application::configure()
 | `abilities(..)` | keine | Die Fähigkeiten, die ein Token bekommen kann, jeder Name einmal. Ein Label ist der Text oder ein Schlüssel deiner Übersetzungen. |
 | `lifetime_in_days(..)` | 90 | Wie lange ein Token gilt, wenn sein Inhaber keine andere Laufzeit wählt. |
 | `max_lifetime_in_days(..)` | 365 | Wie lange ein Token höchstens gilt. |
-| `max_tokens_per_holder(..)` | 20 | Wie viele gültige Tokens ein Inhaber zugleich haben darf. |
+| `max_tokens_per_holder(..)` | 20 | Wie viele gültige Tokens ein Inhaber zugleich haben darf, auch wenn mehrere im selben Moment ausgestellt werden. |
 | `max_lookups_at_once(..)` | 100 | Wie viele Tokens einer Adresse gleichzeitig nachgeschlagen werden; weitere im selben Moment bekommen 429, auch funktionierende. |
 | `accept_tokens_without_checksum()` | aus | Nur für den Umzug von eigenen Tokens, siehe [Umzug](#umzug). |
 
@@ -221,7 +221,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 }
 ```
 
-`CurrentToken` ist das Token, mit dem die Anfrage kam; `current_token()` fragt überall in der Anfrage danach. Seine Id steht im Kontext der Anfrage als `api_token_id` und erreicht so deine Logs und Jobs in der Warteschlange.
+`CurrentToken` ist das Token, mit dem die Anfrage kam; `current_token()` fragt überall in der Anfrage danach. Seine Id steht im Kontext der Anfrage als `api_token_id` und erreicht so deine Logs und die der Jobs, die die Anfrage startet. Das Token selbst bleibt bei der Anfrage: In einem Job aus der Warteschlange ist `current_token()` `None`, und was in den Kontext geschrieben wird, lässt keine Anfrage herein.
 
 | Die Anfrage | Die Antwort |
 | --- | --- |
@@ -231,7 +231,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | Ein Token ohne eine Fähigkeit, die die Route braucht | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | Mehr als 30 falsche Tokens in einer Minute von einer Adresse, oder mehr Tokens gleichzeitig als `max_lookups_at_once` | 429, `Retry-After` |
 
-Die Grenze von 30 falschen Tokens pro Minute zählt je Adresse, wie `request.ip()` sie liefert: Darüber bekommt jedes Token `429` mit `Retry-After`, ohne nachgeschlagen zu werden, auch funktionierende, und die Grenze gibt alle zwei Sekunden einen Versuch zurück. Jedes falsche Token zählt, auch eines, das über der Grenze nachgeschlagen wurde, weil es im selben Moment wie andere kam: Nach einem Schwall bleibt eine Adresse so lange gesperrt, wie ihre Fehlversuche verlangen, etwa zwei Sekunden für jeden über der Grenze. Außerdem werden von einer Adresse höchstens 100 Tokens gleichzeitig nachgeschlagen: Weitere im selben Moment bekommen ebenfalls `429`, auch funktionierende. Ein funktionierendes Token gibt seinen Platz zurück, wenn es nachgeschlagen ist, Clients, die von einer Adresse parallel schicken, etwa Agenten hinter einem NAT, kommen also bis zu dieser Zahl durch. Ein falsches behält seinen Platz, und die Plätze kommen über die Minute zurück, gleichzeitig geschickte Rateversuche halten also nach etwa 100 Abfragen an. Hinter einem Load Balancer oder einem anderen Proxy sag dem Framework, welchen Proxys es trauen soll, sonst teilen sich alle Clients die Adresse des Proxys, und 30 kaputte Tokens von irgendwem sperren alle aus:
+Die Grenze von 30 falschen Tokens pro Minute zählt je Adresse, wie `request.ip()` sie liefert: Darüber bekommt jedes Token `429` mit `Retry-After`, ohne nachgeschlagen zu werden, auch funktionierende, und die Grenze gibt alle zwei Sekunden einen Versuch zurück. Jedes falsche Token zählt, auch eines, das über der Grenze nachgeschlagen wurde, weil es im selben Moment wie andere kam: Nach einem Schwall bleibt eine Adresse so lange gesperrt, wie ihre Fehlversuche verlangen, etwa zwei Sekunden für jeden über der Grenze. Ein Token mit falscher Form oder Prüfsumme scheitert, ohne nachgeschlagen zu werden, und zählt nicht; ein Client, der ein kaputtes Token schickt, sperrt also niemanden aus. Außerdem werden von einer Adresse höchstens 100 Tokens gleichzeitig nachgeschlagen: Weitere im selben Moment bekommen ebenfalls `429`, auch funktionierende. Ein funktionierendes Token gibt seinen Platz zurück, wenn es nachgeschlagen ist, auch wenn sein Client währenddessen geht; nur einer, der genau in dem Moment geht, in dem sein Platz genommen wird, lässt diesen Platz über die Minute zurückkommen wie ein falsches. Clients, die von einer Adresse parallel schicken, etwa Agenten hinter einem NAT, kommen also bis zu dieser Zahl durch. Ein falsches behält seinen Platz, und die Plätze kommen über die Minute zurück, gleichzeitig geschickte Rateversuche halten also nach etwa 100 Abfragen an. Hinter einem Load Balancer oder einem anderen Proxy sag dem Framework, welchen Proxys es trauen soll, sonst teilen sich alle Clients die Adresse des Proxys, und 30 falsche Tokens von irgendwem sperren alle aus:
 
 ```rust,ignore
 .with_middleware(|middleware, _| {
@@ -350,6 +350,7 @@ Führe nach `cargo update` mit `ui` `laravel api-tokens:ui` aus, damit die Seite
 
 - **Keine Cookies.** Tokens sind für Programme und Geräte; eine eigene Single-Page-Anwendung meldet sich über die Session an.
 - **Eine Art Inhaber je Guard.** Eine Route nimmt die Tokens einer Art Inhaber an.
+- **Die Grenze für die Tokens eines Inhabers hält je Datenbank.** Gezählt und gespeichert wird in einer Transaktion, unter einem Advisory Lock für den Inhaber auf PostgreSQL und einer Sperre auf seine Tokens und die Lücke dahinter auf MySQL und MariaDB; SQLite schreibt eine Transaktion nach der anderen. Auf MySQL und MariaDB braucht diese Lückensperre die Standard-Isolationsstufe `REPEATABLE READ`. Die Tests laufen auf PostgreSQL.
 - **An den Rate-Limiter des Frameworks gebunden.** Die Grenze für gleichzeitige Abfragen nimmt und gibt Plätze mit `Bucket` aus `laravel-rust-cache`, das das Framework mitbringt, aber nicht re-exportiert. Das Paket verlangt dieselbe Version wie `laravel-rust`, es ist also die Kopie des Frameworks und zählt im Standard-Cache der Anwendung; geprüft wird das mit jeder Version des Frameworks. Falsche Tokens zählen mit `laravel::rate_limit`, das seine 30 Versuche auf einmal erlaubt und dann alle zwei Sekunden einen zurückgibt. Mit dem Datenbank-Cache kosten gleichzeitige Tokens einer Adresse jedes rund 50 Cache-Abfragen und bis zu rund 200, wenn Hunderte zusammen kommen, weil sich die Plätze, die sie nehmen und zurückgeben, gegenseitig verändern; ein Token, dessen Platz oder Fehlversuch deshalb nicht gezählt werden kann, bekommt `429` mit `Retry-After: 1`.
 
 ## Entwickeln

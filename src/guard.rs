@@ -1,6 +1,7 @@
 //! Who a request with a token is, answered as RFC 6750 asks.
 
 use std::marker::PhantomData;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use laravel::auth::{Authenticatable, RequestGuard};
 use laravel::cache;
@@ -13,27 +14,14 @@ use laravel::task;
 use laravel_cache::rate_limit::Bucket;
 
 use crate::ability::EVERY_ABILITY;
+use crate::messages::{SEVERAL_TOKENS, TOKEN_IN_URL, UNAUTHENTICATED};
 use crate::plain::{self, Presented};
 use crate::settings::Settings;
 use crate::{Ability, ApiToken, HasApiTokens};
 
-/// The message of a `401`: the request carries no token, or one that doesn't work. Translate it by this text.
-pub const UNAUTHENTICATED: &str = "Unauthenticated.";
-
-/// The message of the `400` for a token in the URL. Translate it by this text.
-pub const TOKEN_IN_URL: &str = "Send the token in the Authorization header, not in the URL.";
-
-/// The message of the `400` for a request with more than one `Authorization` header. Translate it by this text.
-pub const SEVERAL_TOKENS: &str = "Send one Authorization header.";
-
-/// The message of a `403` for a token without the ability a route needs. Translate it by this text.
-pub const MISSING_ABILITY: &str = "The token may not do this.";
-
-/// Where the request's token is noted for the rest of the request, and for its log lines: its id, never the secret.
-pub(crate) const TOKEN_IN_CONTEXT: &str = "api_token_id";
-
-/// Where the abilities the request's token has now are noted, out of the logs.
-const ABILITIES_IN_CONTEXT: &str = "api_token_abilities";
+/// Where the request's token is noted for its log lines, and those of the jobs it dispatches: its id, never the
+/// secret.
+const TOKEN_IN_LOGS: &str = "api_token_id";
 
 /// Failed attempts allowed per address and minute before the guard stops looking tokens up.
 const FAILED_ATTEMPTS: u32 = 30;
@@ -142,19 +130,22 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
         return Ok(Err(Rejection::Missing));
     };
 
+    // A token whose shape or checksum is wrong fails without asking anyone, so it costs no lookup and doesn't count
+    // against the address: a client sending a broken token doesn't lock out the others behind the same proxy...
+    let settings = laravel::resolve::<Settings>().await?;
+    let Some(presented) = plain::parse(plain, settings.without_checksum) else {
+        return Ok(Err(Rejection::Invalid));
+    };
+
     // Failures count on their own, so over their limit nothing is looked up. A place among the lookups running at once
     // keeps guesses that arrive together from all being looked up before the first one fails...
     let address = request.ip();
     let failures = format!("api-tokens:{address}");
     let failure_limit = Limit::per_minute(FAILED_ATTEMPTS);
     rate_limit::check(&failures, failure_limit).await??;
-    let settings = laravel::resolve::<Settings>().await?;
     let place = LookupPlace::take(&format!("api-tokens-lookups:{address}"), settings.max_lookups_at_once).await?;
 
-    let found = match plain::parse(plain, settings.without_checksum) {
-        Some(presented) => working::<U>(presented).await?,
-        None => None,
-    };
+    let found = working::<U>(presented).await?;
     let Some(mut authentication) = found else {
         place.keep();
         // Every failure counts, also past the limit: guesses that slipped in together make the address wait longer,
@@ -168,14 +159,22 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
 
     authentication.token.mark_used().await?;
     authentication.token.abilities = Json(still_given(&authentication, &settings).await?);
-    laravel::context::add(TOKEN_IN_CONTEXT, authentication.token.id);
-    laravel::context::add_hidden(ABILITIES_IN_CONTEXT, &authentication.token.abilities.0);
+    laravel::context::add(TOKEN_IN_LOGS, authentication.token.id);
+    *let_in().await.lock().unwrap_or_else(PoisonError::into_inner) = Some(authentication.token.clone());
 
     Ok(Ok(authentication))
 }
 
+/// The token the request was let in with, kept with the request alone: remembered for this request like every
+/// `once` value, so unlike the values of its context a job it dispatches never starts with it.
+#[laravel::once]
+async fn let_in() -> Arc<Mutex<Option<ApiToken>>> {
+    Arc::default()
+}
+
 /// A place among the lookups an address runs at once, given back when the lookup ends, also when the request is
-/// dropped halfway, such as when its client goes away.
+/// dropped halfway, such as when its client goes away. A request dropped while the cache is taking its place leaves
+/// that place to come back in time, as the bucket isn't handed over yet.
 struct LookupPlace(Option<Bucket>);
 
 impl LookupPlace {
@@ -276,33 +275,10 @@ async fn working<U: HasApiTokens>(presented: Presented<'_>) -> laravel::Result<O
 
 /// Whether the query string has `access_token`, however it is spelled in percent-encoding.
 fn has_token_in_url(request: &Request) -> bool {
-    request.uri().query().is_some_and(|query| {
-        query
-            .split('&')
-            .map(|pair| pair.split_once('=').map_or(pair, |(name, _)| name))
-            .any(|name| percent_decoded(name) == "access_token")
-    })
-}
-
-fn percent_decoded(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while let Some(&byte) = bytes.get(index) {
-        let escaped = (byte == b'%')
-            .then(|| bytes.get(index + 1..index + 3))
-            .flatten()
-            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
-        if let Some(value) = escaped {
-            decoded.push(value);
-            index += 3;
-        } else {
-            decoded.push(if byte == b'+' { b' ' } else { byte });
-            index += 1;
-        }
-    }
-
-    String::from_utf8_lossy(&decoded).into_owned()
+    request
+        .uri()
+        .query()
+        .is_some_and(|query| form_urlencoded::parse(query.as_bytes()).any(|(name, _)| name == "access_token"))
 }
 
 /// The token the request was let in with, by [`ApiTokenGuard`] or [`authenticate`]. A handler that takes it answers
@@ -360,27 +336,7 @@ impl<S: Send + Sync> laravel::axum::extract::FromRequestParts<S> for CurrentToke
 ///
 /// When the token can't be read.
 pub async fn current_token() -> laravel::Result<Option<ApiToken>> {
-    let Some(id) = laravel::context::get::<i64>(TOKEN_IN_CONTEXT) else {
-        return Ok(None);
-    };
-    let abilities = laravel::context::get_hidden(ABILITIES_IN_CONTEXT).unwrap_or_default();
+    let token = let_in().await.lock().unwrap_or_else(PoisonError::into_inner).clone();
 
-    Ok(ApiToken::find_once(id).await?.map(|mut token| {
-        token.abilities = Json(abilities);
-        token
-    }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::percent_decoded;
-
-    #[test]
-    fn names_are_percent_decoded() {
-        assert_eq!(percent_decoded("access%5Ftoken"), "access_token");
-        assert_eq!(percent_decoded("access%5ftoken"), "access_token");
-        assert_eq!(percent_decoded("%61ccess_token"), "access_token");
-        assert_eq!(percent_decoded("a+b%2"), "a b%2");
-        assert_eq!(percent_decoded("%zz"), "%zz");
-    }
+    Ok(token)
 }

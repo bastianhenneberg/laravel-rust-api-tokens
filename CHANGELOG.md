@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.1.2 – unreleased
+
+### Security
+
+- `current_token()` and `CurrentToken` answer only for the request a token let in. They read the token's id from the request's context, which a queued job starts with, so in a job dispatched from such a request they still named the token, and any code writing `api_token_id` into the context decided what they held. Now the token is kept with the request alone: in a job they find none. `api_token_id` stays in the context for the log lines.
+- The limit on a holder's working tokens holds when several are issued at the same moment. Counting and storing now run in one transaction under a lock for the holder: an advisory lock on PostgreSQL, a lock on the holder's tokens and the gap after them on MySQL and MariaDB (with the default isolation level, `REPEATABLE READ`); SQLite writes one transaction at a time. Before, two at once could both count one below the limit and both be stored.
+
+### Changed
+
+- A token whose shape or checksum is wrong no longer counts against its address's limit of 30 failed tokens a minute, and no longer takes a place among the lookups: it fails before anything is looked up, so it costs the database nothing. Behind a shared address, a client sending a broken token locked out everyone else for a minute. Tokens of the right shape whose id or secret is wrong count as before.
+
+### Fixed
+
+- `assert_ui_current` names a folder of the package's pages it can't read instead of taking it for empty.
+- The README names the one moment a lookup's place isn't given back at once: when the client goes away while the cache is taking it. The place then comes back over the minute, as a failed token's does.
+- The migration's comment names `revoke_tokens`, as `revoke_all_of` is no longer public.
+
+### Internal
+
+- The guard looks for a token in the URL with `form_urlencoded`, as the framework parses query strings, instead of a decoder of its own; the stored hash is written with `hex`. Both come with the framework already.
+- The routes' switch is the framework's `RequireFeature`, answering `404` through `otherwise`; the menu takes the flag's name from `Feature::NAME`.
+- The messages and `MESSAGES` come from one list, so the list can't miss one; the toasts are an enum and the shown token a struct instead of loose strings and JSON.
+- `serde_json` is needed by the tests only.
+
 ## 0.1.1 – 2026-12-05
 
 ### Added

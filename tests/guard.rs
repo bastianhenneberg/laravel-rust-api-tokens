@@ -9,7 +9,12 @@ use common::{READ_POSTS, User, token_for};
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel_rust_api_tokens::{ApiToken, HasApiTokens, Rejection, TOKEN_IN_URL, UNAUTHENTICATED, authenticate};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use laravel::queue::{Queueable, job};
+use laravel_rust_api_tokens::{
+    ApiToken, HasApiTokens, Rejection, TOKEN_IN_URL, UNAUTHENTICATED, authenticate, current_token,
+};
 use robot::Robot;
 use serde_json::json;
 
@@ -24,6 +29,11 @@ fn assert_invalid_token(response: &TestResponse) {
         .assert_unauthorized()
         .assert_header("www-authenticate", r#"Bearer error="invalid_token""#)
         .assert_json(json!({ "message": UNAUTHENTICATED }));
+}
+
+/// A token of the right shape and checksum whose id and secret are guessed, so it is looked up and fails.
+fn guess() -> String {
+    checksummed("test", "999999", &"A".repeat(40))
 }
 
 async fn invalid(app: &Application, token: &str) -> TestResponse {
@@ -176,6 +186,8 @@ async fn a_token_in_the_url_is_refused_even_with_a_header(app: Application) -> l
     for url in [
         format!("/api/me?access_token={token}"),
         format!("/api/me?page=1&access%5Ftoken={token}"),
+        format!("/api/me?access%5ftoken={token}"),
+        format!("/api/me?%61ccess_token={token}"),
         "/api/me?access_token".to_owned(),
     ] {
         app.get(&url)
@@ -232,7 +244,7 @@ async fn guessing_stops_after_thirty_failures_from_one_address(app: Application)
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
     for _ in 0..30 {
-        assert_invalid_token(&app.get("/api/me").token("test_1_wrong").with_ip([203, 0, 113, 5]).await);
+        assert_invalid_token(&app.get("/api/me").token(guess()).with_ip([203, 0, 113, 5]).await);
     }
 
     app.get("/api/me")
@@ -260,7 +272,7 @@ async fn guessing_stops_after_thirty_failures_from_one_address(app: Application)
         .with_ip([203, 0, 113, 5])
         .await
         .assert_ok();
-    assert_invalid_token(&app.get("/api/me").token("test_1_wrong").with_ip([203, 0, 113, 5]).await);
+    assert_invalid_token(&app.get("/api/me").token(guess()).with_ip([203, 0, 113, 5]).await);
     app.get("/api/me")
         .token(&token)
         .with_ip([203, 0, 113, 5])
@@ -271,11 +283,32 @@ async fn guessing_stops_after_thirty_failures_from_one_address(app: Application)
 }
 
 #[laravel::test(app = common::create)]
+async fn broken_tokens_dont_count_against_the_address(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let token = token_for(&ada, &[]).await?;
+    let wrong_checksum = format!("{}x", &token[..token.len() - 1]);
+
+    for broken in ["test_1_wrong", "nonsense", wrong_checksum.as_str()] {
+        for _ in 0..30 {
+            assert_invalid_token(&app.get("/api/me").token(broken).with_ip([203, 0, 113, 13]).await);
+        }
+    }
+
+    app.get("/api/me")
+        .token(&token)
+        .with_ip([203, 0, 113, 13])
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn the_limit_counts_in_the_applications_cache(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
     for _ in 0..30 {
-        assert_invalid_token(&app.get("/api/me").token("test_1_wrong").with_ip([203, 0, 113, 8]).await);
+        assert_invalid_token(&app.get("/api/me").token(guess()).with_ip([203, 0, 113, 8]).await);
     }
     app.get("/api/me")
         .token(&token)
@@ -424,6 +457,56 @@ async fn a_request_with_two_authorization_headers_is_refused(_app: Application) 
 
         assert_eq!(rejection, Some(Rejection::SeveralHeaders));
     }
+
+    Ok(())
+}
+
+/// Whether a job saw a token the request that dispatched it was let in with.
+static JOB_SAW_TOKEN: AtomicBool = AtomicBool::new(true);
+
+#[derive(Queueable)]
+struct LooksForToken;
+
+#[job]
+impl LooksForToken {
+    async fn handle(self) -> laravel::Result<()> {
+        JOB_SAW_TOKEN.store(current_token().await?.is_some(), Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+#[laravel::test(app = common::create)]
+async fn the_token_belongs_to_its_request_alone_not_to_the_jobs_it_dispatches(
+    _app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let token = token_for(&ada, &[READ_POSTS]).await?;
+    let request = laravel::axum::http::Request::get("/api/me")
+        .header("authorization", format!("Bearer {token}"))
+        .body(laravel::axum::body::Body::empty())
+        .map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    let id = authenticate::<User>(&Request::from_http(request))
+        .await?
+        .map_err(Rejection::into_error)?
+        .token
+        .id;
+
+    assert_eq!(current_token().await?.map(|token| token.id), Some(id));
+    assert_eq!(laravel::context::get::<i64>("api_token_id"), Some(id));
+    LooksForToken.dispatch_sync().await?;
+    assert!(!JOB_SAW_TOKEN.load(Ordering::SeqCst));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_token_id_written_into_the_context_lets_nothing_in(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let issued = ada.create_token("iPhone").await?;
+
+    laravel::context::add("api_token_id", issued.token.id);
+
+    assert!(current_token().await?.is_none());
 
     Ok(())
 }

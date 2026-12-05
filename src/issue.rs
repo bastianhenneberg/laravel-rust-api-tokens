@@ -3,29 +3,18 @@
 use std::fmt;
 use std::pin::Pin;
 
-use laravel::db::Json;
+use laravel::db::{self, Driver, Json};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::{Validate, invalid};
 
 use crate::ability::EVERY_ABILITY;
 use crate::holder::stored_key;
+use crate::messages::{ABILITY_NOT_GRANTABLE, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS, UNKNOWN_ABILITY};
 use crate::plain::{self, SECRET_LENGTH};
 use crate::settings::Settings;
 use crate::token::hash;
 use crate::{Ability, ApiToken, HasApiTokens};
-
-/// The error under `name` when the holder already has as many working tokens as allowed. Translate it by this text.
-pub const TOO_MANY_TOKENS: &str = "There are as many tokens as allowed. Revoke one first.";
-
-/// The error under `abilities` for one the application doesn't declare. Translate it by this text.
-pub const UNKNOWN_ABILITY: &str = "This ability doesn't exist.";
-
-/// The error under `abilities` for one the holder may not give a token. Translate it by this text.
-pub const ABILITY_NOT_GRANTABLE: &str = "You may not give a token this ability.";
-
-/// The error under `expires_in_days` when it is 0 or more than the application allows. Translate it by this text.
-pub const LIFETIME_OUT_OF_RANGE: &str = "Choose a lifetime the application allows.";
 
 /// A token's name as its holder gives it: the framework's rules, so its messages are translated like the rest.
 #[laravel::input]
@@ -130,26 +119,27 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
             invalid!(expires_in_days => LIFETIME_OUT_OF_RANGE);
         }
 
+        let holder_type = self.holder.holder_kind();
         let holder_id = stored_key(self.holder)?;
-        let now = laravel::now();
-        let working = ApiToken::query()
-            .filter(ApiToken::holder_type.eq(self.holder.holder_kind()))
-            .filter(ApiToken::holder_id.eq(holder_id))
-            .filter(ApiToken::expires_at.gt(now.timestamp()))
-            .count()
-            .await?;
-        if working >= settings.max_tokens_per_holder {
-            invalid!(name => TOO_MANY_TOKENS);
-        }
+        let expires_at = laravel::now().checked_add(i64::from(days).days())?.timestamp();
+        // Two MySQL transactions may deadlock on the gap they both lock; another attempt counts again...
+        let (token, secret) = db::transaction_with_attempts(3, async |_| {
+            if working_tokens_locked(holder_type, holder_id).await? >= settings.max_tokens_per_holder {
+                invalid!(name => TOO_MANY_TOKENS);
+            }
 
-        let secret = laravel::str::random(SECRET_LENGTH);
-        let token = create!(ApiToken {
-            holder_type: self.holder.holder_kind(),
-            holder_id,
-            name,
-            secret_hash: hash(&secret),
-            abilities: Json(abilities),
-            expires_at: now.checked_add(i64::from(days).days())?.timestamp(),
+            let secret = laravel::str::random(SECRET_LENGTH);
+            let token = create!(ApiToken {
+                holder_type,
+                holder_id,
+                name: name.clone(),
+                secret_hash: hash(&secret),
+                abilities: Json(abilities.clone()),
+                expires_at,
+            })
+            .await?;
+
+            Ok((token, secret))
         })
         .await?;
         let plain_text_token = plain::compose(&settings.prefix, token.id, &secret);
@@ -158,6 +148,29 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
             token,
             plain_text_token,
         })
+    }
+}
+
+/// How many working tokens the holder of `kind` with key `id` has, counted under a lock that makes everyone else
+/// issuing one for them wait until this transaction ends. Postgres takes an advisory lock for the holder, which also
+/// holds while they have no token yet; MySQL and MariaDB lock the holder's tokens and the gap where a new one would
+/// go; SQLite lets one transaction write at a time.
+async fn working_tokens_locked(kind: &str, id: i64) -> laravel::Result<u64> {
+    let working = ApiToken::query()
+        .filter(ApiToken::holder_type.eq(kind))
+        .filter(ApiToken::holder_id.eq(id))
+        .filter(ApiToken::expires_at.gt(laravel::now().timestamp()));
+
+    match db::default_connection()?.driver() {
+        Driver::Postgres => {
+            let key = format!("api_tokens:{kind}:{id}");
+            db::query!("SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))")
+                .statement()
+                .await?;
+            working.count().await
+        }
+        Driver::MySql | Driver::MariaDb => working.lock_for_update().count().await,
+        Driver::Sqlite => working.count().await,
     }
 }
 

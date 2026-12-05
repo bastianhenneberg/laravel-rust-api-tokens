@@ -1,7 +1,7 @@
 use laravel::db::AnyTransaction;
 
 // A token belongs to a holder of some kind, a user or a service account, by kind and key rather than by a foreign
-// key to one table: nothing deletes a holder's tokens with it, `revoke_all_of` or the holder's `revoke_tokens` does.
+// key to one table: nothing deletes a holder's tokens with it, the holder's `revoke_tokens` does.
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("api_tokens", |table| {
