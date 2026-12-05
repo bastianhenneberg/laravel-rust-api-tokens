@@ -172,6 +172,8 @@ For many holders at once there are two functions, each with one query however ma
 - `revoke_tokens_of(&holders)` revokes all their tokens and returns how many, such as for the accounts a clean-up deletes. Load them before you delete them, or have the `DELETE … RETURNING *` hand them back.
 - `token_use_of(&holders)` tells, for each holder in their order, how many tokens it has (`count`, expired ones too) and when one was last used (`last_used_at`), such as for a page of service accounts.
 
+Each holder is one value the query binds, and databases limit how many a query may bind (65 535 on PostgreSQL). Give tens of thousands of holders in parts; more at once fail with the database's error and change nothing.
+
 ```rust
 use laravel_rust_api_tokens::token_use_of;
 

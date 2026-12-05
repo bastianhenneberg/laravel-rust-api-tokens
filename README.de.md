@@ -172,6 +172,8 @@ Für viele Inhaber auf einmal gibt es zwei Funktionen, jede mit einer Abfrage, g
 - `revoke_tokens_of(&holders)` widerruft all ihre Tokens und gibt zurück, wie viele es waren, etwa für die Konten, die ein Aufräumen löscht. Lade sie, bevor du sie löschst, oder lass sie dir vom `DELETE … RETURNING *` zurückgeben.
 - `token_use_of(&holders)` sagt für jeden Inhaber, in ihrer Reihenfolge, wie viele Tokens er hat (`count`, abgelaufene mitgezählt) und wann eines zuletzt benutzt wurde (`last_used_at`), etwa für eine Seite mit Dienstkonten.
 
+Jeder Inhaber ist ein Wert, den die Abfrage bindet, und Datenbanken begrenzen, wie viele eine Abfrage binden darf (65 535 bei PostgreSQL). Gib Zehntausende Inhaber in Teilen; mehr auf einmal scheitern mit dem Fehler der Datenbank und ändern nichts.
+
 ```rust
 use laravel_rust_api_tokens::token_use_of;
 

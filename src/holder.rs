@@ -135,6 +135,9 @@ pub struct TokenUse {
 /// How the tokens of each of `holders` are used, in their order, such as for a list of service accounts: one query
 /// for all of them, whatever their kinds. A holder without tokens has a `count` of 0.
 ///
+/// A query binds one value for each holder, and databases limit how many it may bind: 65 535 on PostgreSQL. Give
+/// tens of thousands of holders in parts; more at once fail with the database's error and change nothing.
+///
 /// ```ignore
 /// let used = token_use_of(&accounts).await?;
 ///
@@ -145,7 +148,8 @@ pub struct TokenUse {
 ///
 /// # Errors
 ///
-/// When the tokens can't be read, or a holder's key doesn't fit a signed 64-bit integer.
+/// When the tokens can't be read, such as for more holders than the database binds at once, or a holder's key doesn't
+/// fit a signed 64-bit integer.
 pub async fn token_use_of<H: HasApiTokens>(holders: &[H]) -> laravel::Result<Vec<TokenUse>> {
     let stored = stored_holders(holders)?;
     if stored.is_empty() {
@@ -177,14 +181,18 @@ pub async fn token_use_of<H: HasApiTokens>(holders: &[H]) -> laravel::Result<Vec
 /// One query, whatever their kinds. Each holder's kind comes from its [`holder_kind`](HasApiTokens::holder_kind), so
 /// the tokens of another kind with the same key stay.
 ///
+/// A query binds one value for each holder, and databases limit how many it may bind: 65 535 on PostgreSQL. Give
+/// tens of thousands of holders in parts; more at once fail with the database's error and change nothing.
+///
 /// ```ignore
-/// let deleted = User::query().filter(User::is_active.eq(false)).get().await?;
-/// revoke_tokens_of(&deleted).await?;
+/// let inactive = User::query().filter(User::is_active.eq(false)).get().await?;
+/// revoke_tokens_of(&inactive).await?;
 /// ```
 ///
 /// # Errors
 ///
-/// When the tokens can't be deleted, or a holder's key doesn't fit a signed 64-bit integer.
+/// When the tokens can't be deleted, such as for more holders than the database binds at once, or a holder's key
+/// doesn't fit a signed 64-bit integer.
 pub async fn revoke_tokens_of<H: HasApiTokens>(holders: &[H]) -> laravel::Result<u64> {
     let stored = stored_holders(holders)?;
     if stored.is_empty() {
