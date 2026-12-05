@@ -262,6 +262,22 @@ async fn guessing_stops_after_thirty_failures_from_one_address(app: Application)
 }
 
 #[laravel::test(app = common::create)]
+async fn guessing_at_once_stops_after_thirty_failures_too(app: Application) -> laravel::Result<()> {
+    // Well-formed guesses, each looked up, all on their way before the first one fails...
+    let guess = checksummed("test", "999999", &"A".repeat(40));
+    let statuses = laravel::task::map(0..60, 60, async |_| {
+        let response = app.get("/api/me").token(&guess).with_ip([203, 0, 113, 7]).await;
+        Ok::<_, laravel::Error>(response.status().as_u16())
+    })
+    .await?;
+
+    assert_eq!(statuses.iter().filter(|status| **status == 401).count(), 30);
+    assert_eq!(statuses.iter().filter(|status| **status == 429).count(), 30);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_working_token_doesnt_count_against_the_limit(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;

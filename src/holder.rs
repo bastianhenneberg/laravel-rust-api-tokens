@@ -55,8 +55,9 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     }
 
     /// Whether the holder may give a token `ability`, such as when they hold the permission it stands for. Yes
-    /// unless the application says otherwise. Every request a token makes still acts as its holder, with the
-    /// holder's own rights, so a token never does more than its holder.
+    /// unless the application says otherwise. Asked when a token is issued and on every request it makes, once for
+    /// each of its abilities: a token keeps only those its holder may still give, so a token never does more than
+    /// its holder may now. Keep it cheap, and don't remember it across requests, or a right taken away lives on.
     fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
         let _ = ability;
         ready(Ok(true))

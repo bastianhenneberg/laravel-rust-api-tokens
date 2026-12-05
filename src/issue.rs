@@ -159,7 +159,7 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
 }
 
 /// Whether `holder` may give a token every ability the application declares.
-async fn may_grant_all(holder: &impl HasApiTokens, settings: &Settings) -> laravel::Result<bool> {
+pub(crate) async fn may_grant_all(holder: &impl HasApiTokens, settings: &Settings) -> laravel::Result<bool> {
     for ability in settings.abilities.iter() {
         if !holder.may_grant(ability).await? {
             return Ok(false);

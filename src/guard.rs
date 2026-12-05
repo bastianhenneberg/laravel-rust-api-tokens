@@ -3,10 +3,13 @@
 use std::marker::PhantomData;
 
 use laravel::auth::{Authenticatable, RequestGuard};
+use laravel::db::Json;
 use laravel::http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 
+use crate::ability::EVERY_ABILITY;
+use crate::issue::may_grant_all;
 use crate::plain::{self, Presented};
 use crate::settings::Settings;
 use crate::{ApiToken, HasApiTokens};
@@ -25,6 +28,9 @@ pub const MISSING_ABILITY: &str = "The token may not do this.";
 
 /// Where the request's token is noted for the rest of the request, and for its log lines: its id, never the secret.
 pub(crate) const TOKEN_IN_CONTEXT: &str = "api_token_id";
+
+/// Where the abilities the request's token has now are noted, out of the logs.
+const ABILITIES_IN_CONTEXT: &str = "api_token_abilities";
 
 /// Failed attempts allowed per address and minute before the guard stops looking tokens up.
 const FAILED_ATTEMPTS: u32 = 30;
@@ -75,7 +81,7 @@ impl<U: HasApiTokens + Authenticatable> RequestGuard for ApiTokenGuard<U> {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct Authentication<U> {
-    /// The token the request carries.
+    /// The token the request carries, with the abilities it has now: those its holder may still give.
     pub token: ApiToken,
     /// Whom it acts as.
     pub holder: U,
@@ -114,7 +120,9 @@ impl Rejection {
 /// The token a request carries in `Authorization: Bearer` and its holder, when it works; the reason otherwise.
 ///
 /// The guard asks this; call it yourself where a route answers a missing token its own way, such as MCP's
-/// `resource_metadata`. A working token is noted as used and as the request's token, for [`CurrentToken`].
+/// `resource_metadata`. A working token is noted as used and as the request's token, for [`CurrentToken`]. It keeps
+/// only the abilities its holder may still give, asked of [`HasApiTokens::may_grant`] on every request, so taking a
+/// right away from a holder takes it from their tokens at once.
 ///
 /// # Errors
 ///
@@ -131,7 +139,8 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
     };
 
     // Counted only when a token fails, per address: once over the limit nothing is looked up, so guessing stops
-    // instead of only slowing down...
+    // instead of only slowing down. Guesses sent at once all pass this check before the first one fails, so a failure
+    // is counted with `attempt`, which counts and checks in one step: past the limit it answers 429, not 401...
     let attempts = format!("api-tokens:{}", request.ip());
     let limit = Limit::per_minute(FAILED_ATTEMPTS);
     rate_limit::check(&attempts, limit).await??;
@@ -141,15 +150,38 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
         Some(presented) => working::<U>(presented).await?,
         None => None,
     };
-    let Some(authentication) = found else {
-        rate_limit::hit(&attempts, limit).await?;
+    let Some(mut authentication) = found else {
+        rate_limit::attempt(&attempts, limit).await??;
         return Ok(Err(Rejection::Invalid));
     };
 
     authentication.token.mark_used().await?;
+    authentication.token.abilities = Json(still_given(&authentication, &settings).await?);
     laravel::context::add(TOKEN_IN_CONTEXT, authentication.token.id);
+    laravel::context::add_hidden(ABILITIES_IN_CONTEXT, &authentication.token.abilities.0);
 
     Ok(Ok(authentication))
+}
+
+/// The token's abilities its holder may still give: a token never does more than its holder may now. Every ability
+/// stays only while the holder may give every declared one; otherwise it stands for those they still may.
+async fn still_given<U: HasApiTokens>(
+    authentication: &Authentication<U>,
+    settings: &Settings,
+) -> laravel::Result<Vec<String>> {
+    let holder = &authentication.holder;
+    if authentication.token.has_every_ability() && may_grant_all(holder, settings).await? {
+        return Ok(vec![EVERY_ABILITY.to_owned()]);
+    }
+
+    let mut given = Vec::new();
+    for ability in settings.abilities.iter() {
+        if authentication.token.can(*ability) && holder.may_grant(ability).await? {
+            given.push(ability.name().to_owned());
+        }
+    }
+
+    Ok(given)
 }
 
 async fn working<U: HasApiTokens>(presented: Presented<'_>) -> laravel::Result<Option<Authentication<U>>> {
@@ -251,16 +283,22 @@ impl<S: Send + Sync> laravel::axum::extract::FromRequestParts<S> for CurrentToke
     }
 }
 
-/// The token the current request was let in with, if it was let in by one.
+/// The token the current request was let in with, if it was let in by one, with the abilities it has now: those its
+/// holder may still give.
 ///
 /// # Errors
 ///
 /// When the token can't be read.
 pub async fn current_token() -> laravel::Result<Option<ApiToken>> {
-    match laravel::context::get::<i64>(TOKEN_IN_CONTEXT) {
-        Some(id) => ApiToken::find_once(id).await,
-        None => Ok(None),
-    }
+    let Some(id) = laravel::context::get::<i64>(TOKEN_IN_CONTEXT) else {
+        return Ok(None);
+    };
+    let abilities = laravel::context::get_hidden(ABILITIES_IN_CONTEXT).unwrap_or_default();
+
+    Ok(ApiToken::find_once(id).await?.map(|mut token| {
+        token.abilities = Json(abilities);
+        token
+    }))
 }
 
 #[cfg(test)]

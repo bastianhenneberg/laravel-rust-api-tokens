@@ -28,8 +28,9 @@ pub struct ApiToken {
     pub name: String,
     #[serde(skip)]
     secret_hash: SecretHash,
-    /// The names of what it may be used for, such as `posts:read`, as stored; `*` for everything. Ask
-    /// [`can`](Self::can) rather than reading them.
+    /// The names of what it may be used for, such as `posts:read`; `*` for everything. As stored, except on the token
+    /// a request came with, which has only those its holder may still give. Ask [`can`](Self::can) rather than
+    /// reading them.
     pub abilities: Json<Vec<String>>,
     /// When it stops working. Every token has one.
     pub expires_at: Timestamp,

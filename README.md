@@ -25,13 +25,14 @@ routing.api(|route| {
 - **Recognisable when leaked.** Tokens look like `lrt_42_<secret><checksum>`: a prefix of your choice, so secret scanners know whose token they found, and a CRC32 checksum, so they tell a real token from look-alikes without asking you.
 - **Nothing to steal at rest.** Only a SHA-256 hash of the secret is stored, compared in constant time.
 - **As RFC 6750 asks.** The token comes in `Authorization: Bearer`, never in the URL. A rejected request gets `WWW-Authenticate` with the reason, and every rejected token looks the same from outside.
-- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits. Issuing a token asks for the password, 6 attempts a minute.
+- **Never more than its holder.** Every request asks again whether the holder may still give the token's abilities: take a right away from a user, and their tokens lose it with the next request.
+- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits, also when the guesses arrive at once. Issuing a token asks for the password, 6 attempts a minute.
 - **Pages with your application's look.** With the `ui` feature, an Inertia page where users issue and revoke their own tokens.
 
 ## Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.2 with a database driver. The tests run on PostgreSQL.
+- `laravel-rust` 0.2 with a database driver, and the `features` table (`laravel::feature::table!()`), where the package's switch is kept. The tests run on PostgreSQL.
 
 | Feature | Default | What it does |
 | --- | --- | --- |
@@ -89,7 +90,12 @@ A choice that makes no sense, such as a lifetime beyond the longest, stops the a
 laravel migrate
 ```
 
-This creates `api_tokens`.
+This creates `api_tokens`. The package's routes ask their [switch](#6-switch-it-on) on every request, which the framework keeps in the `features` table; an application without it answers them with 500. If yours has none yet, add its migration before migrating:
+
+```rust,ignore
+// database/migrations/2026_01_01_000000_create_features_table.rs
+laravel::feature::table!();
+```
 
 ## 4. Connect users
 
@@ -116,7 +122,7 @@ impl HasApiTokens for User {
 
 `Key` is the type of the user's id: `u64` in an application from `laravel new --rust`, `i64` where your models use it. Tokens keep it as a signed 64-bit `holder_id`, so an id beyond `i64::MAX` can't hold a token.
 
-Two more answers are yours, both yes unless you say otherwise: `may_use_tokens`, asked on every request, so a deactivated account's tokens stop at once; and `may_grant`, whether the user may give a token an ability, such as when they hold the permission it stands for. A token always acts as its holder, with the holder's own rights.
+Two more answers are yours, both yes unless you say otherwise: `may_use_tokens`, asked on every request, so a deactivated account's tokens stop at once; and `may_grant`, whether the user may give a token an ability, such as when they hold the permission it stands for. `may_grant` is asked when a token is issued and again on every request the token makes, once for each of its abilities: a token keeps only the abilities its holder may still give, so taking a permission away takes it from the user's tokens at once. Keep it cheap, such as a lookup the request has already made; don't cache it across requests, or a right taken away lives on until the cache forgets it. A token always acts as its holder, with the holder's own rights.
 
 Another kind of holder, such as a service account, returns a `holder_kind` of its own; its routes take its tokens through `ApiTokenGuard<ServiceAccount>`.
 
@@ -145,6 +151,7 @@ A new password should end every token. The package doesn't know your password ch
 ```rust,ignore
 use laravel::event::Event;
 use laravel::model::Updated;
+use laravel_rust_api_tokens::HasApiTokens;
 
 .with_events(|events, _| {
     events.listen(async |event: Event<Updated<User>>| {
@@ -222,7 +229,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | More than 30 failed tokens a minute from one address | 429 |
 
-Abilities are constants, so routes, checks and code that issues tokens name them by type: a misspelt ability doesn't compile, and `Ability::new` refuses a name that isn't 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-` while building. What arrives as text, from the form, a JSON client or the console, goes through `abilities_named` and must be declared. A route needing an ability the provider isn't given fails with 500, naming the ability in the log (and, in debug mode, on the error page) instead of locking the route for every token. A token gets the abilities its holder gives it, or every ability with `every_ability()` (stored as `*`), which only a holder who may give every declared ability may give. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its holder, and one read of the failed-attempts limit from the cache.
+Abilities are constants, so routes, checks and code that issues tokens name them by type: a misspelt ability doesn't compile, and `Ability::new` refuses a name that isn't 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-` while building. What arrives as text, from the form, a JSON client or the console, goes through `abilities_named` and must be declared. A route needing an ability the provider isn't given fails with 500, naming the ability in the log (and, in debug mode, on the error page) instead of locking the route for every token. A token gets the abilities its holder gives it, or every ability with `every_ability()` (stored as `*`), which only a holder who may give every declared ability may give. A request's token has only the abilities its holder may still give: `token.can`, `RequireAbilities`, `CurrentToken` and `current_token()` see those, while `tokens()` and the page show what was given. A token with every ability keeps `*` while its holder may give every declared ability, and stands for those they still may otherwise. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its holder, one read of the failed-attempts limit from the cache, and what `may_grant` asks for its abilities.
 
 ## Moving over
 

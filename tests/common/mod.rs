@@ -139,6 +139,9 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
                         route
                             .delete("/posts", async || "deleted")
                             .middleware(RequireAbilities::all([DELETE_POSTS]));
+                        route
+                            .get("/admin", async || "administered")
+                            .middleware(RequireAbilities::all([ADMINISTER]));
                         route.delete("/logout", async |token: CurrentToken| {
                             token.revoke().await?;
                             Ok::<_, laravel::Error>(laravel::http::NoContent)

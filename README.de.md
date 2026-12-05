@@ -25,13 +25,14 @@ routing.api(|route| {
 - **Erkennbar, wenn es durchsickert.** Tokens sehen aus wie `lrt_42_<Geheimnis><Prüfsumme>`: ein Präfix deiner Wahl, damit Secret-Scanner wissen, wessen Token sie gefunden haben, und eine CRC32-Prüfsumme, mit der sie echte Tokens von ähnlich aussehenden unterscheiden, ohne nachzufragen.
 - **Nichts zu holen in der Datenbank.** Gespeichert wird nur ein SHA-256-Hash des Geheimnisses, verglichen in konstanter Zeit.
 - **Wie RFC 6750 es verlangt.** Das Token kommt im Header `Authorization: Bearer`, nie in der URL. Eine abgewiesene Anfrage bekommt `WWW-Authenticate` mit dem Grund, und jedes abgewiesene Token sieht von außen gleich aus.
-- **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute.
+- **Nie mehr als sein Inhaber.** Jede Anfrage fragt neu, ob der Inhaber die Fähigkeiten des Tokens noch geben darf: Nimmst du einem Benutzer ein Recht, verlieren es seine Tokens mit der nächsten Anfrage.
+- **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse, auch wenn die Versuche gleichzeitig kommen. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute.
 - **Eine Seite im Aussehen deiner Anwendung.** Mit dem Feature `ui` eine Inertia-Seite, auf der Benutzer ihre eigenen Tokens ausstellen und widerrufen.
 
 ## Voraussetzungen
 
 - Rust 1.99 oder neuer
-- `laravel-rust` 0.2 mit einem Datenbanktreiber. Die Tests laufen auf PostgreSQL.
+- `laravel-rust` 0.2 mit einem Datenbanktreiber, und die Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Pakets liegt. Die Tests laufen auf PostgreSQL.
 
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
@@ -89,7 +90,12 @@ Eine Wahl, die keinen Sinn ergibt, etwa eine Laufzeit über der längsten, hält
 laravel migrate
 ```
 
-Das legt `api_tokens` an.
+Das legt `api_tokens` an. Die Routen des Pakets fragen bei jeder Anfrage ihren [Schalter](#6-einschalten), den das Framework in der Tabelle `features` hält; eine Anwendung ohne sie beantwortet sie mit 500. Hat deine sie noch nicht, leg vor dem Migrieren ihre Migration an:
+
+```rust,ignore
+// database/migrations/2026_01_01_000000_create_features_table.rs
+laravel::feature::table!();
+```
 
 ## 4. Benutzer anbinden
 
@@ -116,7 +122,7 @@ impl HasApiTokens for User {
 
 `Key` ist der Typ der Benutzer-Id: `u64` in einer Anwendung aus `laravel new --rust`, `i64`, wo deine Models ihn nutzen. Tokens speichern ihn als vorzeichenbehaftete 64-Bit-Zahl `holder_id`, darum kann eine Id über `i64::MAX` kein Token haben.
 
-Zwei weitere Antworten gibst du, beide ja, solange du nichts anderes sagst: `may_use_tokens`, bei jeder Anfrage gefragt, damit die Tokens eines gesperrten Kontos sofort aufhören; und `may_grant`, ob der Benutzer einem Token eine Fähigkeit geben darf, etwa wenn er die Berechtigung hat, für die sie steht. Ein Token handelt immer als sein Inhaber, mit dessen eigenen Rechten.
+Zwei weitere Antworten gibst du, beide ja, solange du nichts anderes sagst: `may_use_tokens`, bei jeder Anfrage gefragt, damit die Tokens eines gesperrten Kontos sofort aufhören; und `may_grant`, ob der Benutzer einem Token eine Fähigkeit geben darf, etwa wenn er die Berechtigung hat, für die sie steht. `may_grant` wird beim Ausstellen gefragt und wieder bei jeder Anfrage des Tokens, einmal je Fähigkeit: Ein Token behält nur die Fähigkeiten, die sein Inhaber noch geben darf, nimmst du ihm also eine Berechtigung, verlieren seine Tokens sie sofort. Halte die Antwort billig, etwa mit einem Wert, den die Anfrage schon geladen hat; cache sie nicht über Anfragen hinweg, sonst lebt ein entzogenes Recht weiter, bis der Cache es vergisst. Ein Token handelt immer als sein Inhaber, mit dessen eigenen Rechten.
 
 Eine andere Art Inhaber, etwa ein Dienstkonto, gibt ein eigenes `holder_kind` zurück; seine Routen nehmen seine Tokens über `ApiTokenGuard<ServiceAccount>` an.
 
@@ -145,6 +151,7 @@ Ein neues Passwort sollte jedes Token beenden. Das Paket kennt deinen Passwortwe
 ```rust,ignore
 use laravel::event::Event;
 use laravel::model::Updated;
+use laravel_rust_api_tokens::HasApiTokens;
 
 .with_events(|events, _| {
     events.listen(async |event: Event<Updated<User>>| {
@@ -222,7 +229,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | Ein Token ohne eine Fähigkeit, die die Route braucht | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | Mehr als 30 falsche Tokens in einer Minute von einer Adresse | 429 |
 
-Fähigkeiten sind Konstanten, also nennen Routen, Prüfungen und Code, der Tokens ausstellt, sie über ihren Typ: Eine falsch geschriebene Fähigkeit kompiliert nicht, und `Ability::new` lehnt schon beim Bauen einen Namen ab, der nicht aus 1 bis 64 Kleinbuchstaben, Ziffern und `:`, `.`, `_` oder `-` besteht. Was als Text ankommt, aus dem Formular, von einem JSON-Client oder der Konsole, geht über `abilities_named` und muss deklariert sein. Eine Route, die eine Fähigkeit braucht, die der Provider nicht kennt, scheitert mit 500 und nennt sie im Log (im Debug-Modus auch auf der Fehlerseite), statt die Route still für jedes Token zu sperren. Ein Token bekommt die Fähigkeiten, die sein Inhaber ihm gibt, oder mit `every_ability()` alle (gespeichert als `*`); das darf nur geben, wer jede deklarierte Fähigkeit geben darf. Seine Benutzung wird höchstens einmal pro Minute in `last_used_at` vermerkt; ein Token zu lesen kostet so eine Abfrage für das Token, eine für seinen Inhaber und ein Lesen der Fehlversuch-Grenze aus dem Cache.
+Fähigkeiten sind Konstanten, also nennen Routen, Prüfungen und Code, der Tokens ausstellt, sie über ihren Typ: Eine falsch geschriebene Fähigkeit kompiliert nicht, und `Ability::new` lehnt schon beim Bauen einen Namen ab, der nicht aus 1 bis 64 Kleinbuchstaben, Ziffern und `:`, `.`, `_` oder `-` besteht. Was als Text ankommt, aus dem Formular, von einem JSON-Client oder der Konsole, geht über `abilities_named` und muss deklariert sein. Eine Route, die eine Fähigkeit braucht, die der Provider nicht kennt, scheitert mit 500 und nennt sie im Log (im Debug-Modus auch auf der Fehlerseite), statt die Route still für jedes Token zu sperren. Ein Token bekommt die Fähigkeiten, die sein Inhaber ihm gibt, oder mit `every_ability()` alle (gespeichert als `*`); das darf nur geben, wer jede deklarierte Fähigkeit geben darf. Das Token einer Anfrage hat nur die Fähigkeiten, die sein Inhaber noch geben darf: `token.can`, `RequireAbilities`, `CurrentToken` und `current_token()` sehen diese, `tokens()` und die Seite zeigen, was gegeben wurde. Ein Token mit allen Fähigkeiten behält `*`, solange sein Inhaber jede deklarierte Fähigkeit geben darf, und steht sonst für die, die er noch geben darf. Seine Benutzung wird höchstens einmal pro Minute in `last_used_at` vermerkt; ein Token zu lesen kostet so eine Abfrage für das Token, eine für seinen Inhaber, ein Lesen der Fehlversuch-Grenze aus dem Cache und was `may_grant` für seine Fähigkeiten fragt.
 
 ## Umzug
 

@@ -1,6 +1,6 @@
 mod common;
 
-use common::{READ_POSTS, User, WRITE_POSTS, token_for};
+use common::{ADMINISTER, READ_POSTS, User, WRITE_POSTS, token_for};
 use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::{Ability, HasApiTokens, MISSING_ABILITY};
@@ -129,6 +129,60 @@ async fn outside_debug_mode_the_undeclared_ability_stays_in_the_log(app: Applica
         .await
         .assert_status(500)
         .assert_dont_see("posts:delete");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_token_loses_an_ability_the_moment_its_holder_may_no_longer_give_it(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
+    let token = token_for(&ada, &[READ_POSTS, ADMINISTER]).await?;
+    app.get("/api/admin").token(&token).await.assert_ok();
+
+    update!(ada { is_admin: false }).await?;
+
+    app.get("/api/admin")
+        .token(&token)
+        .await
+        .assert_forbidden()
+        .assert_header(
+            "www-authenticate",
+            r#"Bearer error="insufficient_scope", scope="admin""#,
+        )
+        .assert_json(json!({ "message": MISSING_ABILITY }));
+    app.get("/api/posts").token(&token).await.assert_ok();
+    app.get("/api/token")
+        .token(&token)
+        .await
+        .assert_json_path("abilities", json!(["posts:read"]));
+
+    update!(ada { is_admin: true }).await?;
+    app.get("/api/admin").token(&token).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_token_with_every_ability_keeps_only_those_its_holder_may_still_give(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
+    let token = ada.create_token("app").every_ability().await?.plain_text_token;
+    app.get("/api/token")
+        .token(&token)
+        .await
+        .assert_json_path("abilities", json!(["*"]));
+
+    update!(ada { is_admin: false }).await?;
+
+    app.get("/api/admin").token(&token).await.assert_forbidden();
+    app.post("/api/posts").token(&token).await.assert_ok();
+    app.get("/api/token")
+        .token(&token)
+        .await
+        .assert_json_path("abilities", json!(["posts:read", "posts:write"]));
 
     Ok(())
 }

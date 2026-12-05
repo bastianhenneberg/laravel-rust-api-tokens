@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.1.1 – 2026-12-05
+
+### Security
+
+- A token keeps only the abilities its holder may still give. `may_grant` was asked only when a token was issued, so a token kept an ability after its holder lost the right to give it. Now the guard asks `may_grant` on every request, once for each of the token's abilities, and `ApiToken::can`, `RequireAbilities`, `CurrentToken` and `current_token()` see only what is still given: taking a right away from a holder takes it from their tokens with the next request. A token with every ability keeps `*` only while its holder may give every declared ability. An application whose `may_grant` is slow or cached across requests makes it cheap and drops the cache.
+- Failed tokens sent at once no longer pass the limit of 30 a minute per address: each failure is counted and checked in one step, so past the limit they get 429 instead of 401.
+
+### Fixed
+
+- The README names the `features` table the package's switch needs; without it the package's routes answer 500.
+- The README's listener that revokes tokens on a new password imports `HasApiTokens`, without which it doesn't compile.
+
 ## 0.1.0 – 2026-12-05
 
 First release. The tokens grew inside laravel-rust-mcp-access and moved into a package of their own, for any API.
