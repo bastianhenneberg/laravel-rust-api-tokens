@@ -349,6 +349,7 @@ Führe nach `cargo update` mit `ui` `laravel api-tokens:ui` aus, damit die Seite
 
 - **Keine Cookies.** Tokens sind für Programme und Geräte; eine eigene Single-Page-Anwendung meldet sich über die Session an.
 - **Eine Art Inhaber je Guard.** Eine Route nimmt die Tokens einer Art Inhaber an.
+- **An eine interne Crate des Frameworks gebunden.** Die Fehlversuch-Grenze nutzt `Bucket` aus `laravel-rust-cache`, die das Framework intern nennt: Keine öffentliche API nimmt einen Versuch und gibt ihn zurück, und ein Zähler im Cache kostet einen Schwall von 200 Versuchen mit dem Datenbank-Cache rund 60 Sekunden und 20.000 Cache-Abfragen. Die Anforderung ist dieselbe wie für `laravel-rust`, also nimmt Cargo die Kopie des Frameworks, und die Grenze zählt im Standard-Cache der Anwendung. Jeder Framework-Patch wird dagegen geprüft, und die CI testet das älteste `laravel-rust`, das das Paket zulässt.
 
 ## Entwickeln
 

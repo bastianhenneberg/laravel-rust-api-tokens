@@ -1,0 +1,44 @@
+//! On its own, as `db::listen` hears every query of the process: no other test may count along.
+
+#[path = "common/checksum.rs"]
+mod checksum;
+mod common;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use checksum::checksummed;
+use common::{User, token_for};
+use laravel::testing::prelude::*;
+
+#[laravel::test(app = common::create)]
+async fn guesses_arriving_at_once_are_looked_up_only_within_the_limit(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let ada = User::named("Ada").await?;
+    let token = token_for(&ada, &[]).await?;
+    let lookups = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&lookups);
+    laravel::db::listen(move |query| {
+        if query.sql.contains("api_tokens") {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    // 199 guesses with a checksum that fits, so each would be looked up, and a working token last, all at once...
+    let guess = checksummed("test", "999999", &"A".repeat(40));
+    let tokens: Vec<&str> = std::iter::repeat_n(guess.as_str(), 199)
+        .chain([token.as_str()])
+        .collect();
+    let statuses = laravel::task::map(tokens, 200, async |presented| {
+        let response = app.get("/api/me").token(presented).with_ip([203, 0, 113, 7]).await;
+        Ok::<_, laravel::Error>(response.status().as_u16())
+    })
+    .await?;
+
+    assert_eq!(statuses.iter().filter(|status| **status == 401).count(), 30);
+    assert_eq!(statuses.iter().filter(|status| **status == 429).count(), 170);
+    assert_eq!(statuses.last(), Some(&429));
+    assert_eq!(lookups.load(Ordering::SeqCst), 30);
+
+    Ok(())
+}

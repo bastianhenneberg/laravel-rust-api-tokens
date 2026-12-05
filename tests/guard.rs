@@ -1,10 +1,10 @@
+#[path = "common/checksum.rs"]
+mod checksum;
 mod common;
 #[path = "common/robot.rs"]
 mod robot;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
+use checksum::checksummed;
 use common::{READ_POSTS, User, token_for};
 use laravel::model::update;
 use laravel::testing::TestResponse;
@@ -203,21 +203,6 @@ async fn a_token_of_an_earlier_prefix_still_works(app: Application) -> laravel::
     Ok(())
 }
 
-/// A token as the package composes it, to build one the package didn't issue.
-fn checksummed(prefix: &str, id: &str, secret: &str) -> String {
-    let body = format!("{prefix}_{id}_{secret}");
-    let crc = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC).checksum(body.as_bytes());
-    let alphabet = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    let mut digits = [b'0'; 6];
-    let mut value = crc;
-    for digit in digits.iter_mut().rev() {
-        *digit = alphabet[(value % 62) as usize];
-        value /= 62;
-    }
-
-    format!("{body}{}", String::from_utf8_lossy(&digits))
-}
-
 #[laravel::test(app = common::create)]
 async fn a_token_without_checksum_is_refused_by_default(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
@@ -254,7 +239,8 @@ async fn guessing_stops_after_thirty_failures_from_one_address(app: Application)
         .token(&token)
         .with_ip([203, 0, 113, 5])
         .await
-        .assert_too_many_requests();
+        .assert_too_many_requests()
+        .assert_header("retry-after", "2");
     app.get("/api/me")
         .token(&token)
         .with_ip([203, 0, 113, 6])
@@ -265,32 +251,25 @@ async fn guessing_stops_after_thirty_failures_from_one_address(app: Application)
 }
 
 #[laravel::test(app = common::create)]
-async fn guesses_arriving_at_once_are_looked_up_only_within_the_limit(app: Application) -> laravel::Result<()> {
+async fn the_limit_counts_in_the_applications_cache(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
-    let lookups = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&lookups);
-    laravel::db::listen(move |query| {
-        if query.sql.contains("api_tokens") {
-            counted.fetch_add(1, Ordering::SeqCst);
-        }
-    });
+    for _ in 0..30 {
+        assert_invalid_token(&app.get("/api/me").token("test_1_wrong").with_ip([203, 0, 113, 8]).await);
+    }
+    app.get("/api/me")
+        .token(&token)
+        .with_ip([203, 0, 113, 8])
+        .await
+        .assert_too_many_requests();
 
-    // 199 guesses with a checksum that fits, so each would be looked up, and a working token last, all at once...
-    let guess = checksummed("test", "999999", &"A".repeat(40));
-    let tokens: Vec<&str> = std::iter::repeat_n(guess.as_str(), 199)
-        .chain([token.as_str()])
-        .collect();
-    let statuses = laravel::task::map(tokens, 200, async |presented| {
-        let response = app.get("/api/me").token(presented).with_ip([203, 0, 113, 7]).await;
-        Ok::<_, laravel::Error>(response.status().as_u16())
-    })
-    .await?;
+    laravel::cache::flush().await?;
 
-    assert_eq!(statuses.iter().filter(|status| **status == 401).count(), 30);
-    assert_eq!(statuses.iter().filter(|status| **status == 429).count(), 170);
-    assert_eq!(statuses.last(), Some(&429));
-    assert_eq!(lookups.load(Ordering::SeqCst), 30);
+    app.get("/api/me")
+        .token(&token)
+        .with_ip([203, 0, 113, 8])
+        .await
+        .assert_ok();
 
     Ok(())
 }
