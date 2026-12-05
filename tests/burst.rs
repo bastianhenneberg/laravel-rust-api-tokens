@@ -67,6 +67,27 @@ async fn guesses_sent_at_once_are_looked_up_only_as_many_at_once_as_allowed(app:
 }
 
 #[laravel::test(app = common::create)]
+async fn guesses_trickling_in_a_few_at_a_time_stay_within_the_limit_over_time(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let lookups = count_lookups();
+    let guesses = vec![checksummed("test", "999999", &"A".repeat(40)); 5];
+
+    // Five at once every two seconds for two minutes: the limit gives one attempt back every two seconds, so what
+    // slips in together must be made up for by waiting, or 300 would be looked up...
+    for _ in 0..60 {
+        task::map(guesses.clone(), 5, async |guess: String| {
+            Ok::<_, laravel::Error>(me(&app, &guess, [203, 0, 113, 11]).await)
+        })
+        .await?;
+        app.travel(2.seconds());
+    }
+    let looked_up = lookups.load(Ordering::SeqCst);
+    assert!(looked_up <= 30 + 60 + 5, "{looked_up}");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn working_tokens_sent_at_once_from_one_address_all_get_in(app: Application) -> laravel::Result<()> {
     let mut tokens = Vec::new();
     for n in 0..9 {
@@ -82,6 +103,30 @@ async fn working_tokens_sent_at_once_from_one_address_all_get_in(app: Applicatio
     })
     .await?;
     assert!(statuses.iter().all(|status| *status == 200), "{statuses:?}");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn more_working_tokens_at_once_than_allowed_wait_rather_than_fail(app: Application) -> laravel::Result<()> {
+    let mut tokens = Vec::new();
+    for n in 0..67 {
+        let user = User::named(&format!("User {n}")).await?;
+        for _ in 0..3 {
+            tokens.push(token_for(&user, &[]).await?);
+        }
+    }
+
+    // So many at once that the places keep changing under each other: those that get none are told to wait, never an
+    // error. A slow machine may let some run into the test application's timeout (503) instead...
+    let statuses = task::map(tokens, 201, async |token: String| {
+        Ok::<_, laravel::Error>(me(&app, &token, [203, 0, 113, 12]).await)
+    })
+    .await?;
+    assert!(
+        statuses.iter().all(|status| [200, 429, 503].contains(status)),
+        "{statuses:?}"
+    );
 
     Ok(())
 }

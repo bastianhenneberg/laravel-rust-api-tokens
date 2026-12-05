@@ -3,11 +3,12 @@
 use std::marker::PhantomData;
 
 use laravel::auth::{Authenticatable, RequestGuard};
+use laravel::cache;
 use laravel::context::Context;
 use laravel::db::Json;
-use laravel::http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
+use laravel::http::header::{AUTHORIZATION, RETRY_AFTER, WWW_AUTHENTICATE};
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit, TooManyAttempts};
+use laravel::rate_limit::{self, Limit};
 use laravel::task;
 use laravel_cache::rate_limit::Bucket;
 
@@ -148,7 +149,7 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
     let failure_limit = Limit::per_minute(FAILED_ATTEMPTS);
     rate_limit::check(&failures, failure_limit).await??;
     let settings = laravel::resolve::<Settings>().await?;
-    let place = LookupPlace::take(&format!("api-tokens-lookups:{address}"), settings.max_lookups_at_once).await??;
+    let place = LookupPlace::take(&format!("api-tokens-lookups:{address}"), settings.max_lookups_at_once).await?;
 
     let found = match plain::parse(plain, settings.without_checksum) {
         Some(presented) => working::<U>(presented).await?,
@@ -156,11 +157,14 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
     };
     let Some(mut authentication) = found else {
         place.keep();
-        // Counted only within the limit, so that an address waits a minute at most...
-        drop(rate_limit::attempt(&failures, failure_limit).await?);
+        // Every failure counts, also past the limit: guesses that slipped in together make the address wait longer,
+        // so that over time no more than the limit are looked up...
+        if let Err(error) = rate_limit::hit(&failures, failure_limit).await {
+            return Err(crowded(&failures, error).await);
+        }
         return Ok(Err(Rejection::Invalid));
     };
-    place.give_back().await?;
+    place.give_back().await;
 
     authentication.token.mark_used().await?;
     authentication.token.abilities = Json(still_given(&authentication, &settings).await?);
@@ -175,23 +179,43 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
 struct LookupPlace(Option<Bucket>);
 
 impl LookupPlace {
-    async fn take(key: &str, at_once: u32) -> laravel::Result<Result<Self, TooManyAttempts>> {
-        Ok(Bucket::new(key, Limit::per_minute(at_once))
-            .attempt()
-            .await?
-            .map(|(_, place)| Self(Some(place))))
+    /// # Errors
+    ///
+    /// `429` with `Retry-After` when the address has no place left, or when so many lookups take and give back
+    /// places at once that the limit keeps changing under this one: the address is crowded either way. Other errors
+    /// of the cache, such as when it can't be reached, stay errors.
+    async fn take(key: &str, at_once: u32) -> laravel::Result<Self> {
+        match Bucket::new(key, Limit::per_minute(at_once)).attempt().await {
+            Ok(Ok((_, place))) => Ok(Self(Some(place))),
+            Ok(Err(full)) => Err(full.into()),
+            Err(error) => Err(crowded(key, error).await),
+        }
     }
 
     fn keep(mut self) {
         self.0 = None;
     }
 
-    async fn give_back(mut self) -> laravel::Result<()> {
-        match self.0.take() {
-            Some(place) => place.give_back().await,
-            None => Ok(()),
+    /// Gives the place back, or leaves it to come back in time when the cache doesn't take it: the lookup is done, and
+    /// its answer shouldn't depend on that.
+    async fn give_back(mut self) {
+        if let Some(place) = self.0.take()
+            && let Err(error) = place.give_back().await
+        {
+            tracing::warn!(%error, "A request's place among the token lookups comes back only in time.");
         }
     }
+}
+
+/// A limit's `error` as the answer: when the cache still answers, the limit only kept changing under this request
+/// because so many from its address arrived at once, and it waits a second like one over the limit; otherwise the
+/// cache's error stands.
+async fn crowded(key: &str, error: laravel::Error) -> laravel::Error {
+    if cache::has(key).await.is_ok() {
+        return laravel::abort(429).with_header(RETRY_AFTER, "1");
+    }
+
+    error
 }
 
 impl Drop for LookupPlace {
@@ -199,7 +223,10 @@ impl Drop for LookupPlace {
     fn drop(&mut self) {
         if let Some(place) = self.0.take()
             && Context::current().is_some()
-            && let Err(error) = task::background(async move { place.give_back().await })
+            && let Err(error) = task::background(async move {
+                LookupPlace(Some(place)).give_back().await;
+                Ok(())
+            })
         {
             tracing::warn!(%error, "A dropped request's place among the token lookups comes back only in time.");
         }

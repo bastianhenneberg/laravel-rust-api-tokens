@@ -184,7 +184,8 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
             ("DB_CONNECTION", "postgres"),
             ("MAIL_MAILER", "log"),
             ("SESSION_DRIVER", "memory"),
-            ("CACHE_STORE", "memory"),
+            // The limits count in each test's own database, as with the cache store `laravel new --rust` sets up...
+            ("CACHE_STORE", "database"),
         ])
         .refresh_database()
 }
