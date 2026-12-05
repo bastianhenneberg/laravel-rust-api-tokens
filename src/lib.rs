@@ -145,6 +145,16 @@ impl ApiTokensServiceProvider {
         self
     }
 
+    /// How many tokens from one address are looked up at once: 100 unless set. More at the same moment get `429`,
+    /// working ones too. A working token gives its place back when its lookup ends, so clients that send in parallel
+    /// from one address, such as agents behind a NAT, get in up to this number; a failed one keeps it, so guesses
+    /// that arrive together stop after about this many lookups.
+    #[must_use]
+    pub fn max_lookups_at_once(mut self, count: u32) -> Self {
+        self.settings.max_lookups_at_once = count;
+        self
+    }
+
     /// Lets in tokens without a checksum, `<prefix>_<id>_<secret>`, such as those an application issued before it
     /// used this package. Only for moving over: a new application never needs it, and its tokens keep one format.
     /// The secret is checked the same way either way; the checksum only helps secret scanners.

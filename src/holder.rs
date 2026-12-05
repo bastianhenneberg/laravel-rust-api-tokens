@@ -113,3 +113,15 @@ pub(crate) fn stored_key(holder: &impl HasApiTokens) -> laravel::Result<i64> {
         .try_into()
         .map_err(|_too_large| laravel::Error::msg("A token holder's key must fit a signed 64-bit integer."))
 }
+
+/// Which of `asked` the holder may give, from [`HasApiTokens::grantable`]: only abilities that were asked, each once,
+/// whatever an application's `grantable` returns, so a token never gains an ability through it.
+pub(crate) async fn granted(holder: &impl HasApiTokens, asked: &[Ability]) -> laravel::Result<Vec<Ability>> {
+    let given = holder.grantable(asked.to_vec()).await?;
+
+    Ok(asked
+        .iter()
+        .copied()
+        .filter(|ability| given.iter().any(|given| given.name() == ability.name()))
+        .collect())
+}

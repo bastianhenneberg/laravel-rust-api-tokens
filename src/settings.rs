@@ -11,6 +11,7 @@ pub(crate) struct Settings {
     pub(crate) lifetime_days: u16,
     pub(crate) max_lifetime_days: u16,
     pub(crate) max_tokens_per_holder: u64,
+    pub(crate) max_lookups_at_once: u32,
     pub(crate) without_checksum: WithoutChecksum,
 }
 
@@ -22,6 +23,7 @@ impl Default for Settings {
             lifetime_days: 90,
             max_lifetime_days: 365,
             max_tokens_per_holder: 20,
+            max_lookups_at_once: 100,
             without_checksum: WithoutChecksum::Refused,
         }
     }
@@ -51,6 +53,12 @@ impl Settings {
         }
         if self.max_tokens_per_holder == 0 {
             return Err(laravel::abort_with(500, "A holder must be allowed at least one token."));
+        }
+        if self.max_lookups_at_once == 0 {
+            return Err(laravel::abort_with(
+                500,
+                "An address must be allowed at least one token lookup at once.",
+            ));
         }
         if let Some(name) = self.abilities.duplicate() {
             return Err(laravel::abort_with(
@@ -108,6 +116,11 @@ mod tests {
             };
             assert!(settings.check().is_err());
         }
+        let no_lookups = Settings {
+            max_lookups_at_once: 0,
+            ..Settings::default()
+        };
+        assert!(no_lookups.check().is_err());
     }
 
     #[cfg(feature = "ui")]

@@ -38,12 +38,15 @@ ui = ["laravel-rust/inertia"]
 
 [dependencies]
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database"] }
-# The framework's rate limiter, whose `Bucket` takes an attempt and gives it back: the guard counts a token before it
-# is looked up and returns the place when it works, which `laravel::rate_limit` alone can't. Not a crate more: it comes
-# with the framework, which re-exports it in part (MIT, laravel/rust-framework). Renamed, as the framework does,
-# because its library is called `laravel` too. The same requirement as `laravel-rust`, so Cargo takes the framework's
-# own copy, and CI's minimum job refuses a requirement that differs (README: Limitations).
+# The framework's rate limiter, whose `Bucket` takes a place and gives it back: the guard holds one for each lookup
+# running at once from an address and returns it when the token works, which `laravel::rate_limit` alone can't. Not
+# a crate more: it comes with the framework, which re-exports it in part (MIT, laravel/rust-framework). Renamed, as
+# the framework does, because its library is called `laravel` too. The same requirement as `laravel-rust`, so Cargo
+# takes the framework's own copy, and CI's minimum job refuses a requirement that differs (README: Limitations).
 laravel_cache = { package = "laravel-rust-cache", version = "0.2.0", default-features = false }
+# The framework logs through tracing (MIT) and brings it along: a warning when a dropped request's place among the
+# token lookups can't be given back.
+tracing = "0.1"
 # CRC32 for the checksum at the end of every token, which lets secret scanners tell a token from random text without
 # asking anyone. mrhooray/crc (MIT/Apache-2.0) comes with the framework already, through sqlx; std has no CRC.
 crc = "3.4"

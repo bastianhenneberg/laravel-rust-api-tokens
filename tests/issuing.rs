@@ -129,6 +129,12 @@ async fn a_name_is_required_short_and_without_invisible_characters(_app: Applica
         "\u{3164}",
         "\u{FFA0}",
         "\u{2800}",
+        "\u{034F}",
+        "Ada\u{034F}",
+        "\u{FE0F}",
+        "\u{200B}",
+        "\u{00AD}",
+        "\u{FFF9}",
     ];
     for name in refused_names {
         let refused = ada.create_token(name).await;

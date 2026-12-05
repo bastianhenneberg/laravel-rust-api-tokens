@@ -35,7 +35,7 @@ struct TokenName {
     #[validate(
         required,
         max_length(255),
-        not_regex(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\x{115F}\x{1160}\x{3164}\x{FFA0}\x{2800}&&[^\x{200C}\x{200D}]]")
+        not_regex(r"[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{Zl}\p{Zp}\x{2800}&&[^\x{200C}\x{200D}]]")
             .message("The :attribute field can't contain control or invisible characters.")
     )]
     name: String,
@@ -44,9 +44,9 @@ struct TokenName {
 /// A token about to be issued, from [`HasApiTokens::create_token`]; awaiting it issues the token.
 ///
 /// Awaiting it fails under `name` when it is empty, longer than 255 characters or holds control or invisible
-/// characters ("The :attribute field can't contain control or invisible characters.") or with [`TOO_MANY_TOKENS`],
-/// [`UNKNOWN_ABILITY`] or [`ABILITY_NOT_GRANTABLE`] under `abilities`, [`LIFETIME_OUT_OF_RANGE`] under
-/// `expires_in_days`, or when the token can't be stored.
+/// characters, line separators or characters that show as blank ("The :attribute field can't contain control or
+/// invisible characters.") or with [`TOO_MANY_TOKENS`], [`UNKNOWN_ABILITY`] or [`ABILITY_NOT_GRANTABLE`] under
+/// `abilities`, [`LIFETIME_OUT_OF_RANGE`] under `expires_in_days`, or when the token can't be stored.
 #[derive(Debug)]
 #[must_use = "a token is issued only when awaited"]
 pub struct PendingToken<'a, H> {
@@ -121,7 +121,7 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
         }
         asked.sort_unstable_by_key(Ability::name);
         asked.dedup();
-        if self.holder.grantable(asked.clone()).await?.len() != asked.len() {
+        if crate::holder::granted(self.holder, &asked).await?.len() != asked.len() {
             invalid!(abilities => ABILITY_NOT_GRANTABLE);
         }
 

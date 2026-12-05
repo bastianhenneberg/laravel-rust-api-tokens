@@ -3,10 +3,12 @@
 use std::marker::PhantomData;
 
 use laravel::auth::{Authenticatable, RequestGuard};
+use laravel::context::Context;
 use laravel::db::Json;
 use laravel::http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
 use laravel::prelude::*;
-use laravel::rate_limit::Limit;
+use laravel::rate_limit::{self, Limit, TooManyAttempts};
+use laravel::task;
 use laravel_cache::rate_limit::Bucket;
 
 use crate::ability::EVERY_ABILITY;
@@ -126,7 +128,8 @@ impl Rejection {
 ///
 /// # Errors
 ///
-/// `429` after too many failed attempts from the request's address, or when the token or its holder can't be read.
+/// `429` with `Retry-After` after too many failed attempts from the request's address, or while as many of its tokens
+/// as the application allows are looked up at once; or when the token or its holder can't be read.
 pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result<Result<Authentication<U>, Rejection>> {
     if has_token_in_url(request) {
         return Ok(Err(Rejection::InUrl));
@@ -138,23 +141,26 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
         return Ok(Err(Rejection::Missing));
     };
 
-    // Every token takes its place in the limit before it is looked up, and a working one gives it back: only failures
-    // stay counted, per address. Over the limit nothing is looked up, also for guesses that arrive at once...
-    let attempts = Bucket::new(
-        &format!("api-tokens:{}", request.ip()),
-        Limit::per_minute(FAILED_ATTEMPTS),
-    );
-    let (_, attempt) = attempts.attempt().await??;
-
+    // Failures count on their own, so over their limit nothing is looked up. A place among the lookups running at once
+    // keeps guesses that arrive together from all being looked up before the first one fails...
+    let address = request.ip();
+    let failures = format!("api-tokens:{address}");
+    let failure_limit = Limit::per_minute(FAILED_ATTEMPTS);
+    rate_limit::check(&failures, failure_limit).await??;
     let settings = laravel::resolve::<Settings>().await?;
+    let place = LookupPlace::take(&format!("api-tokens-lookups:{address}"), settings.max_lookups_at_once).await??;
+
     let found = match plain::parse(plain, settings.without_checksum) {
         Some(presented) => working::<U>(presented).await?,
         None => None,
     };
     let Some(mut authentication) = found else {
+        place.keep();
+        // Counted only within the limit, so that an address waits a minute at most...
+        drop(rate_limit::attempt(&failures, failure_limit).await?);
         return Ok(Err(Rejection::Invalid));
     };
-    attempt.give_back().await?;
+    place.give_back().await?;
 
     authentication.token.mark_used().await?;
     authentication.token.abilities = Json(still_given(&authentication, &settings).await?);
@@ -162,6 +168,42 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
     laravel::context::add_hidden(ABILITIES_IN_CONTEXT, &authentication.token.abilities.0);
 
     Ok(Ok(authentication))
+}
+
+/// A place among the lookups an address runs at once, given back when the lookup ends, also when the request is
+/// dropped halfway, such as when its client goes away.
+struct LookupPlace(Option<Bucket>);
+
+impl LookupPlace {
+    async fn take(key: &str, at_once: u32) -> laravel::Result<Result<Self, TooManyAttempts>> {
+        Ok(Bucket::new(key, Limit::per_minute(at_once))
+            .attempt()
+            .await?
+            .map(|(_, place)| Self(Some(place))))
+    }
+
+    fn keep(mut self) {
+        self.0 = None;
+    }
+
+    async fn give_back(mut self) -> laravel::Result<()> {
+        match self.0.take() {
+            Some(place) => place.give_back().await,
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for LookupPlace {
+    // Outside the application, as in a task it doesn't know, the limit hands the place out again in time on its own...
+    fn drop(&mut self) {
+        if let Some(place) = self.0.take()
+            && Context::current().is_some()
+            && let Err(error) = task::background(async move { place.give_back().await })
+        {
+            tracing::warn!(%error, "A dropped request's place among the token lookups comes back only in time.");
+        }
+    }
 }
 
 /// The token's abilities its holder may still give: a token never does more than its holder may now. Every ability
@@ -177,7 +219,7 @@ async fn still_given<U: HasApiTokens>(
         .copied()
         .filter(|ability| token.can(*ability))
         .collect();
-    let given = authentication.holder.grantable(held).await?;
+    let given = crate::holder::granted(&authentication.holder, &held).await?;
     if token.has_every_ability() && given.len() == settings.abilities.len() {
         return Ok(vec![EVERY_ABILITY.to_owned()]);
     }

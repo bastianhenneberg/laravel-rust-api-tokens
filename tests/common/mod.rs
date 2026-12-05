@@ -49,7 +49,13 @@ impl HasApiTokens for User {
         if kind != USER {
             return Ok(None);
         }
-        User::query().find(id).await
+        let user = User::query().find(id).await?;
+        // A lookup that takes its time, for a client that goes away during it...
+        if user.as_ref().is_some_and(|user| user.name == "Slow") {
+            laravel::task::sleep(500.milliseconds()).await;
+        }
+
+        Ok(user)
     }
 
     fn token_holder_id(&self) -> i64 {
@@ -62,6 +68,16 @@ impl HasApiTokens for User {
 
     fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Ok(ability.name() != ADMINISTER.name() || self.is_admin))
+    }
+
+    // Answers together, as from permissions loaded once, and carelessly: with everything Ada may give, not only what
+    // was asked. Every test runs through it, so none passes if the package took more than was asked...
+    fn grantable(&self, _abilities: Vec<Ability>) -> impl Future<Output = laravel::Result<Vec<Ability>>> + Send {
+        let mut everything = vec![WRITE_POSTS, READ_POSTS, DELETE_POSTS];
+        if self.is_admin {
+            everything.push(ADMINISTER);
+        }
+        std::future::ready(Ok(everything))
     }
 }
 

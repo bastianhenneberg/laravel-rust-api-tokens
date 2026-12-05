@@ -81,6 +81,7 @@ Application::configure()
 | `lifetime_in_days(..)` | 90 | How long a token works unless its holder picks another lifetime. |
 | `max_lifetime_in_days(..)` | 365 | How long a token may work at most. |
 | `max_tokens_per_holder(..)` | 20 | How many working tokens a holder may have at once. |
+| `max_lookups_at_once(..)` | 100 | How many tokens from one address are looked up at once; more at the same moment get 429, working ones too. |
 | `accept_tokens_without_checksum()` | off | Only for moving over from tokens of your own, see [Moving over](#moving-over). |
 
 A choice that makes no sense, such as a lifetime beyond the longest, stops the application when it boots.
@@ -228,9 +229,9 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | A token that is misshapen, unknown, wrong, expired, revoked, or whose holder is gone or may not use tokens | 401, `WWW-Authenticate: Bearer error="invalid_token"` |
 | A token in the URL (`?access_token=`), or more than one `Authorization` header | 400, `WWW-Authenticate: Bearer error="invalid_request"` |
 | A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
-| More than 30 failed tokens a minute from one address | 429 |
+| More than 30 failed tokens a minute from one address, or more tokens at once than `max_lookups_at_once` | 429, `Retry-After` |
 
-The limit of 30 failed tokens a minute counts per address, as `request.ip()` gives it. Every token takes its place in the limit before it is looked up, and a working one gives it back, so only failures stay counted and over the limit nothing is looked up. An address over the limit gets 429 for every token, working ones too. As a token holds its place until its lookup ends, at most 30 tokens from one address are looked up at once: more at the same moment get 429 as well, working ones included, so a client sending requests in parallel keeps them below 30. Behind a load balancer or another proxy, tell the framework which proxies to trust, or every client shares the proxy's address and 30 broken tokens from anyone lock out everyone:
+The limit of 30 failed tokens a minute counts per address, as `request.ip()` gives it: over it, every token gets `429` with `Retry-After` without being looked up, working ones too, and the limit gives one attempt back every two seconds. Besides, at most 100 tokens from one address are looked up at once: more at the same moment get `429` as well, working ones included. A working token gives its place back when its lookup ends, so clients that send in parallel from one address, such as agents behind a NAT, get in up to that number. A failed one keeps its place, and the places come back over the minute, so guesses sent at once stop after about 100 lookups. Behind a load balancer or another proxy, tell the framework which proxies to trust, or every client shares the proxy's address and 30 broken tokens from anyone lock out everyone:
 
 ```rust,ignore
 .with_middleware(|middleware, _| {
@@ -336,7 +337,7 @@ After `cargo update`, run `laravel api-tokens:ui` with `ui`, so the page in `res
 
 - **No cookies.** Tokens are for programs and devices; a single-page application of your own signs in with the session.
 - **One holder type per guard.** A route takes the tokens of one kind of holder.
-- **Bound to the framework's rate limiter.** The limit on failed tokens takes and gives back attempts with `Bucket` from `laravel-rust-cache`, which the framework brings but doesn't re-export. The package asks for the same version as `laravel-rust`, so it is the framework's own copy, counting in the application's default cache store, and checks it with every framework release. Like `laravel::rate_limit`, the limit allows its 30 attempts at once and then gives one back every two seconds.
+- **Bound to the framework's rate limiter.** The limit on lookups at once takes and gives back places with `Bucket` from `laravel-rust-cache`, which the framework brings but doesn't re-export. The package asks for the same version as `laravel-rust`, so it is the framework's own copy, counting in the application's default cache store, and checks it with every framework release. Failed tokens count with `laravel::rate_limit`, which allows its 30 attempts at once and then gives one back every two seconds. With the database cache store, many tokens at once from one address cost each of them some 50 to 70 cache queries.
 
 ## Developing
 

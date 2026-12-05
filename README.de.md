@@ -81,6 +81,7 @@ Application::configure()
 | `lifetime_in_days(..)` | 90 | Wie lange ein Token gilt, wenn sein Inhaber keine andere Laufzeit wählt. |
 | `max_lifetime_in_days(..)` | 365 | Wie lange ein Token höchstens gilt. |
 | `max_tokens_per_holder(..)` | 20 | Wie viele gültige Tokens ein Inhaber zugleich haben darf. |
+| `max_lookups_at_once(..)` | 100 | Wie viele Tokens einer Adresse gleichzeitig nachgeschlagen werden; weitere im selben Moment bekommen 429, auch funktionierende. |
 | `accept_tokens_without_checksum()` | aus | Nur für den Umzug von eigenen Tokens, siehe [Umzug](#umzug). |
 
 Eine Wahl, die keinen Sinn ergibt, etwa eine Laufzeit über der längsten, hält die Anwendung beim Start an.
@@ -228,9 +229,9 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | Ein Token, das falsch geformt, unbekannt, falsch, abgelaufen oder widerrufen ist, oder dessen Inhaber fehlt oder keine Tokens benutzen darf | 401, `WWW-Authenticate: Bearer error="invalid_token"` |
 | Ein Token in der URL (`?access_token=`) oder mehr als ein `Authorization`-Header | 400, `WWW-Authenticate: Bearer error="invalid_request"` |
 | Ein Token ohne eine Fähigkeit, die die Route braucht | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
-| Mehr als 30 falsche Tokens in einer Minute von einer Adresse | 429 |
+| Mehr als 30 falsche Tokens in einer Minute von einer Adresse, oder mehr Tokens gleichzeitig als `max_lookups_at_once` | 429, `Retry-After` |
 
-Die Grenze von 30 falschen Tokens pro Minute zählt je Adresse, wie `request.ip()` sie liefert. Jedes Token nimmt seinen Platz in der Grenze, bevor es nachgeschlagen wird, und ein funktionierendes gibt ihn zurück: Es bleiben nur Fehlversuche gezählt, und über der Grenze wird nichts nachgeschlagen. Eine Adresse über der Grenze bekommt für jedes Token 429, auch für funktionierende. Weil ein Token seinen Platz hält, bis es nachgeschlagen ist, werden von einer Adresse höchstens 30 Tokens gleichzeitig nachgeschlagen: Weitere im selben Moment bekommen ebenfalls 429, auch funktionierende; ein Client, der Anfragen parallel schickt, bleibt also unter 30. Hinter einem Load Balancer oder einem anderen Proxy sag dem Framework, welchen Proxys es trauen soll, sonst teilen sich alle Clients die Adresse des Proxys, und 30 kaputte Tokens von irgendwem sperren alle aus:
+Die Grenze von 30 falschen Tokens pro Minute zählt je Adresse, wie `request.ip()` sie liefert: Darüber bekommt jedes Token `429` mit `Retry-After`, ohne nachgeschlagen zu werden, auch funktionierende, und die Grenze gibt alle zwei Sekunden einen Versuch zurück. Außerdem werden von einer Adresse höchstens 100 Tokens gleichzeitig nachgeschlagen: Weitere im selben Moment bekommen ebenfalls `429`, auch funktionierende. Ein funktionierendes Token gibt seinen Platz zurück, wenn es nachgeschlagen ist, Clients, die von einer Adresse parallel schicken, etwa Agenten hinter einem NAT, kommen also bis zu dieser Zahl durch. Ein falsches behält seinen Platz, und die Plätze kommen über die Minute zurück, gleichzeitig geschickte Rateversuche halten also nach etwa 100 Abfragen an. Hinter einem Load Balancer oder einem anderen Proxy sag dem Framework, welchen Proxys es trauen soll, sonst teilen sich alle Clients die Adresse des Proxys, und 30 kaputte Tokens von irgendwem sperren alle aus:
 
 ```rust,ignore
 .with_middleware(|middleware, _| {
@@ -349,7 +350,7 @@ Führe nach `cargo update` mit `ui` `laravel api-tokens:ui` aus, damit die Seite
 
 - **Keine Cookies.** Tokens sind für Programme und Geräte; eine eigene Single-Page-Anwendung meldet sich über die Session an.
 - **Eine Art Inhaber je Guard.** Eine Route nimmt die Tokens einer Art Inhaber an.
-- **An den Rate-Limiter des Frameworks gebunden.** Die Grenze für falsche Tokens nimmt und gibt Versuche mit `Bucket` aus `laravel-rust-cache`, das das Framework mitbringt, aber nicht re-exportiert. Das Paket verlangt dieselbe Version wie `laravel-rust`, es ist also die Kopie des Frameworks und zählt im Standard-Cache der Anwendung; geprüft wird das mit jeder Version des Frameworks. Wie `laravel::rate_limit` erlaubt die Grenze ihre 30 Versuche auf einmal und gibt dann alle zwei Sekunden einen zurück.
+- **An den Rate-Limiter des Frameworks gebunden.** Die Grenze für gleichzeitige Abfragen nimmt und gibt Plätze mit `Bucket` aus `laravel-rust-cache`, das das Framework mitbringt, aber nicht re-exportiert. Das Paket verlangt dieselbe Version wie `laravel-rust`, es ist also die Kopie des Frameworks und zählt im Standard-Cache der Anwendung; geprüft wird das mit jeder Version des Frameworks. Falsche Tokens zählen mit `laravel::rate_limit`, das seine 30 Versuche auf einmal erlaubt und dann alle zwei Sekunden einen zurückgibt. Mit dem Datenbank-Cache kosten viele gleichzeitige Tokens einer Adresse jedes rund 50 bis 70 Cache-Abfragen.
 
 ## Entwickeln
 

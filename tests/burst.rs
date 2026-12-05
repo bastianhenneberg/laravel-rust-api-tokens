@@ -1,4 +1,4 @@
-//! On its own, as `db::listen` hears every query of the process: no other test may count along.
+//! Tokens sent at once, counted by the queries they cost. Its own binary, as `db::listen` hears every query.
 
 #[path = "common/checksum.rs"]
 mod checksum;
@@ -9,44 +9,102 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use checksum::checksummed;
 use common::{User, token_for};
+use laravel::task;
 use laravel::testing::prelude::*;
 
-#[laravel::test(app = common::create)]
-async fn guesses_arriving_at_once_are_looked_up_only_within_the_limit(app: Application) -> laravel::Result<()> {
-    app.freeze_time();
-    let ada = User::named("Ada").await?;
-    let token = token_for(&ada, &[]).await?;
+async fn me(app: &Application, token: &str, address: [u8; 4]) -> u16 {
+    app.get("/api/me").token(token).with_ip(address).await.status().as_u16()
+}
+
+/// Counts the lookups of tokens from here on.
+fn count_lookups() -> Arc<AtomicUsize> {
     let lookups = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&lookups);
+    let counter = Arc::clone(&lookups);
     laravel::db::listen(move |query| {
         if query.sql.to_lowercase().starts_with("select") && query.sql.contains("api_tokens") {
-            counted.fetch_add(1, Ordering::SeqCst);
+            counter.fetch_add(1, Ordering::SeqCst);
         }
     });
 
-    // 199 guesses with a checksum that fits, so each would be looked up, and a working token last, all at once...
-    let guess = checksummed("test", "999999", &"A".repeat(40));
-    let tokens: Vec<&str> = std::iter::repeat_n(guess.as_str(), 199)
-        .chain([token.as_str()])
-        .collect();
-    let statuses = laravel::task::map(tokens, 200, async |presented| {
-        let response = app.get("/api/me").token(presented).with_ip([203, 0, 113, 7]).await;
-        Ok::<_, laravel::Error>(response.status().as_u16())
+    lookups
+}
+
+#[laravel::test(app = common::create)]
+async fn guesses_sent_at_once_are_looked_up_only_as_many_at_once_as_allowed(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let ada = User::named("Ada").await?;
+    let token = token_for(&ada, &[]).await?;
+    let lookups = count_lookups();
+    // Guesses with a checksum that fits, so each would be looked up...
+    let guesses = |count: usize| vec![checksummed("test", "999999", &"A".repeat(40)); count];
+
+    // A guess keeps its place among the lookups, so no more than 100 are looked up, and those over it get 429...
+    let statuses = task::map(guesses(200), 200, async |guess: String| {
+        Ok::<_, laravel::Error>(me(&app, &guess, [203, 0, 113, 7]).await)
     })
     .await?;
-
-    // The working token may take a place among the first 30 and give it back to a guess still waiting, or arrive
-    // after them: either way no more than 30 guesses are looked up, and nothing past the limit...
-    let (guesses, working) = statuses.split_at(199);
-    let failed = guesses.iter().filter(|status| **status == 401).count();
-    let worked = usize::from(working == [200]);
-    assert!(working == [200] || working == [429], "{working:?}");
-    assert_eq!(guesses.iter().filter(|status| **status == 429).count(), 199 - failed);
-    assert!(
-        failed <= 30 && failed + worked >= 30,
-        "{failed} failed, {worked} worked"
+    let looked_up = lookups.load(Ordering::SeqCst);
+    assert!((30..=100).contains(&looked_up), "{looked_up}");
+    assert_eq!(statuses.iter().filter(|status| **status == 401).count(), looked_up);
+    assert_eq!(
+        statuses.iter().filter(|status| **status == 429).count(),
+        200 - looked_up
     );
-    assert_eq!(lookups.load(Ordering::SeqCst), failed + worked);
+
+    // ...and once 30 have failed, nothing more is looked up, not even a working token...
+    let statuses = task::map(guesses(50), 50, async |guess: String| {
+        Ok::<_, laravel::Error>(me(&app, &guess, [203, 0, 113, 7]).await)
+    })
+    .await?;
+    assert!(statuses.iter().all(|status| *status == 429));
+    assert_eq!(me(&app, &token, [203, 0, 113, 7]).await, 429);
+    assert_eq!(lookups.load(Ordering::SeqCst), looked_up);
+
+    // ...while another address goes on as before.
+    assert_eq!(me(&app, &token, [203, 0, 113, 8]).await, 200);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn working_tokens_sent_at_once_from_one_address_all_get_in(app: Application) -> laravel::Result<()> {
+    let mut tokens = Vec::new();
+    for n in 0..9 {
+        let user = User::named(&format!("User {n}")).await?;
+        for _ in 0..3 {
+            tokens.push(token_for(&user, &[]).await?);
+        }
+    }
+    let sent: Vec<String> = (0..100).map(|n| tokens[n % tokens.len()].clone()).collect();
+
+    let statuses = task::map(sent, 100, async |token: String| {
+        Ok::<_, laravel::Error>(me(&app, &token, [203, 0, 113, 9]).await)
+    })
+    .await?;
+    assert!(statuses.iter().all(|status| *status == 200), "{statuses:?}");
+
+    Ok(())
+}
+
+fn one_lookup_at_once() -> Application {
+    common::configure(common::provider().max_lookups_at_once(1)).create()
+}
+
+#[laravel::test(app = one_lookup_at_once)]
+async fn a_client_that_goes_away_during_its_lookup_leaves_its_place_free(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let slow = token_for(&User::named("Slow").await?, &[]).await?;
+    let ada = token_for(&User::named("Ada").await?, &[]).await?;
+
+    let gone = task::timeout(100.milliseconds(), me(&app, &slow, [203, 0, 113, 10]))
+        .await
+        .unwrap_err();
+    assert!(gone.is::<task::TimedOut>());
+    task::sleep(100.milliseconds()).await;
+
+    // ...as does each lookup that ends...
+    assert_eq!(me(&app, &ada, [203, 0, 113, 10]).await, 200);
+    assert_eq!(me(&app, &ada, [203, 0, 113, 10]).await, 200);
 
     Ok(())
 }
