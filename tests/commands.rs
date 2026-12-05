@@ -75,6 +75,16 @@ async fn every_token_of_a_holder_is_revoked_and_old_ones_pruned(app: Application
     ada.create_token("laptop").abilities([READ_POSTS]).await?;
     bob.create_token("phone").expires_in_days(1).await?;
 
+    app.command(&format!("api-tokens:revoke-all {} --kind usr", ada.id))
+        .await
+        .assert_failed()
+        .assert_error_output_contains(&format!("There is no holder of kind `usr` with the id {}.", ada.id));
+    app.command("api-tokens:revoke-all 999999")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("There is no holder of kind `user` with the id 999999.");
+    assert_eq!(ada.tokens().await?.len(), 2);
+
     app.command(&format!("api-tokens:revoke-all {}", ada.id))
         .await
         .assert_successful()

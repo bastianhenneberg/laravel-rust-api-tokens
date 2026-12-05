@@ -229,6 +229,14 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | Ein Token ohne eine Fähigkeit, die die Route braucht | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | Mehr als 30 falsche Tokens in einer Minute von einer Adresse | 429 |
 
+Die Grenze von 30 falschen Tokens pro Minute zählt je Adresse, wie `request.ip()` sie liefert, und eine Adresse über der Grenze bekommt für jedes Token 429, auch für funktionierende. Hinter einem Load Balancer oder einem anderen Proxy sag dem Framework, welchen Proxys es trauen soll, sonst teilen sich alle Clients die Adresse des Proxys, und 30 kaputte Tokens von irgendwem sperren alle aus:
+
+```rust,ignore
+.with_middleware(|middleware, _| {
+    middleware.trust_proxies(["10.0.0.0/8"]); // die Netze deiner Proxys
+})
+```
+
 Fähigkeiten sind Konstanten, also nennen Routen, Prüfungen und Code, der Tokens ausstellt, sie über ihren Typ: Eine falsch geschriebene Fähigkeit kompiliert nicht, und `Ability::new` lehnt schon beim Bauen einen Namen ab, der nicht aus 1 bis 64 Kleinbuchstaben, Ziffern und `:`, `.`, `_` oder `-` besteht. Was als Text ankommt, aus dem Formular, von einem JSON-Client oder der Konsole, geht über `abilities_named` und muss deklariert sein. Eine Route, die eine Fähigkeit braucht, die der Provider nicht kennt, scheitert mit 500 und nennt sie im Log (im Debug-Modus auch auf der Fehlerseite), statt die Route still für jedes Token zu sperren. Ein Token bekommt die Fähigkeiten, die sein Inhaber ihm gibt, oder mit `every_ability()` alle (gespeichert als `*`); das darf nur geben, wer jede deklarierte Fähigkeit geben darf. Das Token einer Anfrage hat nur die Fähigkeiten, die sein Inhaber noch geben darf: `token.can`, `RequireAbilities`, `CurrentToken` und `current_token()` sehen diese, `tokens()` und die Seite zeigen, was gegeben wurde. Ein Token mit allen Fähigkeiten behält `*`, solange sein Inhaber jede deklarierte Fähigkeit geben darf, und steht sonst für die, die er noch geben darf. Seine Benutzung wird höchstens einmal pro Minute in `last_used_at` vermerkt; ein Token zu lesen kostet so eine Abfrage für das Token, eine für seinen Inhaber, ein Lesen der Fehlversuch-Grenze aus dem Cache und was `may_grant` für seine Fähigkeiten fragt.
 
 ## Umzug

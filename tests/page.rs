@@ -89,6 +89,7 @@ async fn a_new_token_is_shown_once_with_a_toast(app: Application) -> laravel::Re
         ])
         .follow_redirects()
         .await
+        .assert_header("cache-control", "no-store")
         .assert_inertia()
         .component("vendor/api-tokens/tokens/Index")
         .flash("toast", json!({ "type": "success", "message": "api-tokens.created" }))

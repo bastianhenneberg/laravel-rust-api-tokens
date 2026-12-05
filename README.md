@@ -229,6 +229,14 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | More than 30 failed tokens a minute from one address | 429 |
 
+The limit of 30 failed tokens a minute counts per address, as `request.ip()` gives it, and an address over the limit gets 429 for every token, working ones too. Behind a load balancer or another proxy, tell the framework which proxies to trust, or every client shares the proxy's address and 30 broken tokens from anyone lock out everyone:
+
+```rust,ignore
+.with_middleware(|middleware, _| {
+    middleware.trust_proxies(["10.0.0.0/8"]); // your proxies' networks
+})
+```
+
 Abilities are constants, so routes, checks and code that issues tokens name them by type: a misspelt ability doesn't compile, and `Ability::new` refuses a name that isn't 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-` while building. What arrives as text, from the form, a JSON client or the console, goes through `abilities_named` and must be declared. A route needing an ability the provider isn't given fails with 500, naming the ability in the log (and, in debug mode, on the error page) instead of locking the route for every token. A token gets the abilities its holder gives it, or every ability with `every_ability()` (stored as `*`), which only a holder who may give every declared ability may give. A request's token has only the abilities its holder may still give: `token.can`, `RequireAbilities`, `CurrentToken` and `current_token()` see those, while `tokens()` and the page show what was given. A token with every ability keeps `*` while its holder may give every declared ability, and stands for those they still may otherwise. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its holder, one read of the failed-attempts limit from the cache, and what `may_grant` asks for its abilities.
 
 ## Moving over

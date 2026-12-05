@@ -95,7 +95,8 @@ pub async fn revoke(
     Ok(())
 }
 
-/// Revoke every token of a holder.
+/// Revoke every token of a holder. A holder that doesn't exist, such as under a misspelt kind, fails instead of
+/// revoking nothing.
 #[command("api-tokens:revoke-all")]
 pub async fn revoke_all(
     /// The holder's id, such as a user's.
@@ -105,7 +106,7 @@ pub async fn revoke_all(
     kind: String,
     console: &mut Console,
 ) -> laravel::Result<()> {
-    let revoked = crate::revoke_all_of(&kind, &[holder_id]).await?;
+    let revoked = holder(kind, holder_id).await?.revoke_tokens().await?;
 
     console.success(format!("{revoked} tokens revoked."));
 

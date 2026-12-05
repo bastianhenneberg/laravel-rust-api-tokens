@@ -15,6 +15,7 @@
 
 use laravel::hash::Password;
 use laravel::http::NoContent;
+use laravel::http::header::CACHE_CONTROL;
 #[cfg(feature = "ui")]
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
@@ -84,6 +85,7 @@ pub async fn index(request: Request) -> laravel::Result<Response> {
     Ok(Json(tokens).into_response())
 }
 
+/// The page, kept out of every cache: right after issuing it holds the new token's `plain_text_token`.
 #[cfg(feature = "ui")]
 async fn page(user: &Acting, tokens: Vec<ApiToken>) -> laravel::Result<Response> {
     let settings = laravel::resolve::<crate::settings::Settings>().await?;
@@ -108,7 +110,8 @@ async fn page(user: &Acting, tokens: Vec<ApiToken>) -> laravel::Result<Response>
             revoke_all => route!(destroy_all)?,
         },
     )
-    .into_response())
+    .into_response()
+    .with_header(CACHE_CONTROL, "no-store"))
 }
 
 /// A token as the page lists it.
@@ -189,7 +192,7 @@ pub async fn store(input: ValidRequest<NewToken>) -> laravel::Result<Response> {
         plain_text_token: issued.plain_text_token,
     })
     .into_response()
-    .with_header("cache-control", "no-store"))
+    .with_header(CACHE_CONTROL, "no-store"))
 }
 
 /// `DELETE /api-tokens/{api_token}`: revoke one of the signed-in user's tokens. Another's answers `404`.
