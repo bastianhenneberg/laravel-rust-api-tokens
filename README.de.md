@@ -32,7 +32,7 @@ routing.api(|route| {
 ## Voraussetzungen
 
 - Rust 1.99 oder neuer
-- `laravel-rust` 0.2 mit einem Datenbanktreiber, und die Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Pakets liegt. Getestet sind PostgreSQL, MySQL und SQLite, MySQL als 8.4; MariaDB nimmt das SQL von MySQL, ohne eigene Tests.
+- `laravel-rust` 0.2 mit einem Datenbanktreiber, und die Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Pakets liegt. Getestet sind PostgreSQL, MySQL 8.4, MariaDB 11.8 und SQLite.
 
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
@@ -376,10 +376,10 @@ Führe nach `cargo update` mit `ui` `laravel api-tokens:ui` aus, damit die Seite
 
 ```sh
 cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo test --all-features --locked             # gegen die Datenbank unter DATABASE_URL: postgres://, mysql:// oder sqlite://
+cargo test --all-features --locked             # gegen die Datenbank unter DATABASE_URL: postgres://, mysql://, mariadb:// oder sqlite://
 cargo test --no-default-features --locked      # nur der Kern
 cargo deny check
-scripts/rust-like-ci.sh                        # die Rust-Jobs der CI mit deren Rust-Version, in Docker, mit eigenem PostgreSQL, MySQL und SQLite
+scripts/rust-like-ci.sh                        # die Rust-Jobs der CI mit deren Rust-Version, in Docker, mit eigenem PostgreSQL, MySQL, MariaDB und SQLite
 npm ci && npm run types:check && npm run check && npm test   # die Seite, gegen Platzhalter für shadcn/ui
 ```
 

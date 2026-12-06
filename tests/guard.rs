@@ -343,7 +343,8 @@ async fn guessing_stops_after_thirty_failures_from_one_address(app: Application)
 async fn broken_tokens_dont_count_against_the_address(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
-    let wrong_checksum = format!("{}x", &token[..token.len() - 1]);
+    let last = if token.ends_with('x') { "y" } else { "x" };
+    let wrong_checksum = format!("{}{last}", &token[..token.len() - 1]);
 
     for broken in ["test_1_wrong", "nonsense", wrong_checksum.as_str()] {
         for _ in 0..30 {
