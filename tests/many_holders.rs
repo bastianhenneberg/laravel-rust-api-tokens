@@ -71,8 +71,9 @@ async fn many_holders_of_several_kinds_take_one_query(_app: Application) -> lara
 
     // Ada and Bob as users, Cleo and Dan as robots...
     let gone = [&someone[0], &someone[2], &someone[5], &someone[7]].map(Clone::clone);
+    // In a transaction: the tokens read under a lock, then deleted by key, so the event names exactly those...
     let (revoked, queries) = with_queries(revoke_tokens_of(&gone)).await?;
-    assert_eq!((revoked, queries), (6, 1));
+    assert_eq!((revoked, queries), (6, 4));
     let counts: Vec<u64> = token_use_of(&someone).await?.iter().map(|used| used.count).collect();
     assert_eq!(counts, [0, 1, 0, 1, 2, 0, 2, 0]);
 

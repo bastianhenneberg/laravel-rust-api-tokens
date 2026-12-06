@@ -7,6 +7,7 @@ use laravel::db::{self, col};
 use laravel::time::Timestamp;
 use serde::Serialize;
 
+use crate::events::{RevokedToken, TokensRevoked};
 use crate::{Ability, ApiToken, PendingToken};
 
 /// The kind of holder every application has: its users.
@@ -178,8 +179,9 @@ pub async fn token_use_of<H: HasApiTokens>(holders: &[H]) -> laravel::Result<Vec
 
 /// Revokes every token of `holders`, such as of the accounts a clean-up deletes. Returns how many there were.
 ///
-/// One query, whatever their kinds. Each holder's kind comes from its [`holder_kind`](HasApiTokens::holder_kind), so
-/// the tokens of another kind with the same key stay.
+/// One transaction, whatever their kinds: the tokens are read under a lock and deleted by key, and
+/// [`TokensRevoked`] is dispatched for each holder that had any. Each holder's kind comes from its
+/// [`holder_kind`](HasApiTokens::holder_kind), so the tokens of another kind with the same key stay.
 ///
 /// A query binds one value for each holder, and databases limit how many it may bind: 65 535 on PostgreSQL. Give
 /// tens of thousands of holders in parts; more at once fail with the database's error and change nothing.
@@ -199,8 +201,67 @@ pub async fn revoke_tokens_of<H: HasApiTokens>(holders: &[H]) -> laravel::Result
         return Ok(0);
     }
 
-    ApiToken::query().filter(held_by_any(&stored)).delete().await
+    revoke_where(held_by_any(&stored)).await
 }
+
+/// Revokes every token of the holder of `kind` with key `id`. Returns how many there were.
+///
+/// For a page that names holders by kind and key, such as one that looks after the tokens of every kind of holder.
+///
+/// # Errors
+///
+/// When the tokens can't be deleted.
+pub async fn revoke_tokens_held_by(kind: &str, id: i64) -> laravel::Result<u64> {
+    revoke_where(ApiToken::holder_type.eq(kind) & ApiToken::holder_id.eq(id)).await
+}
+
+/// Deletes the tokens `selected` names in one transaction, and dispatches [`TokensRevoked`] for each holder that had
+/// any. Returns how many there were.
+///
+/// They are read under a lock and deleted by key, so the events name exactly the tokens deleted: one issued meanwhile
+/// stays, and of two revoking the same tokens at once, the second waits and finds none.
+pub(crate) async fn revoke_where(selected: db::Condition) -> laravel::Result<u64> {
+    db::transaction(async |_| {
+        let tokens = ApiToken::query()
+            .filter(selected.clone())
+            .order_by(ApiToken::id)
+            .lock_for_update()
+            .get()
+            .await?;
+
+        let mut revoked = 0;
+        for keys in tokens.chunks(KEYS_PER_QUERY) {
+            let keys: Vec<i64> = keys.iter().map(|token| token.id).collect();
+            revoked += ApiToken::query().filter(ApiToken::id.is_in(keys)).delete().await?;
+        }
+
+        let mut by_holder: BTreeMap<(String, i64), Vec<RevokedToken>> = BTreeMap::new();
+        for token in tokens {
+            by_holder
+                .entry((token.holder_type, token.holder_id))
+                .or_default()
+                .push(RevokedToken {
+                    id: token.id,
+                    name: token.name,
+                });
+        }
+        for ((holder_type, holder_id), tokens) in by_holder {
+            TokensRevoked {
+                holder_type,
+                holder_id,
+                tokens,
+            }
+            .dispatch()
+            .await?;
+        }
+
+        Ok(revoked)
+    })
+    .await
+}
+
+/// How many tokens one query deletes by key, well below the 65 535 values PostgreSQL binds at most.
+const KEYS_PER_QUERY: usize = 10_000;
 
 /// Each holder's kind and key as its tokens store them.
 fn stored_holders<H: HasApiTokens>(holders: &[H]) -> laravel::Result<Vec<(&'static str, i64)>> {

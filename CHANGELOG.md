@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.3 – unreleased
+
+Issuing and revoking tokens is told as events, for an audit log or anything else that needs to know.
+
+### Added
+
+- The module `events`: `TokenIssued` with the token's holder, key, name, abilities and expiry, and `TokensRevoked` with
+  the holder and the key and name of each revoked token (`RevokedToken`), one for each holder that had any. Neither
+  carries the secret or its hash. They are dispatched inside the transaction that issues or deletes the tokens, from the
+  page, the console commands, `HasApiTokens::create_token`, `ApiToken::revoke`, `HasApiTokens::revoke_tokens` and
+  `revoke_tokens_of`. A listener with `#[listener(at_dispatch)]` acts in that transaction: an error it returns undoes the
+  change.
+- `revoke_tokens_held_by(kind, id)`: every token of a holder named by kind and key, for a page that looks after the
+  tokens of every kind of holder, with the same event.
+
+### Changed
+
+- Revoking reads the tokens under a lock before deleting them by key, one query more, so the event names exactly the
+  tokens deleted. A token issued while every token of its holder is being revoked stays.
+
+### Semver
+
+A patch release: the module, its types and `revoke_tokens_held_by` are new, the events `#[non_exhaustive]`; no
+signature changed.
+
 ## 0.2.2 – 2026-12-06
 
 Tested on every database laravel-rust supports: PostgreSQL, MySQL, MariaDB and SQLite.

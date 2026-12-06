@@ -17,6 +17,7 @@
 mod ability;
 mod acting;
 mod commands;
+pub mod events;
 mod guard;
 mod holder;
 mod issue;
@@ -39,7 +40,9 @@ use laravel::prelude::*;
 
 pub use ability::{Abilities, Ability};
 pub use guard::{ApiTokenGuard, Authentication, CurrentToken, Rejection, authenticate, current_token};
-pub use holder::{HasApiTokens, TokenUse, USER, revoke_tokens_of, stored_holder_id, token_use_of};
+pub use holder::{
+    HasApiTokens, TokenUse, USER, revoke_tokens_held_by, revoke_tokens_of, stored_holder_id, token_use_of,
+};
 pub use issue::{NewAccessToken, PendingToken, PlainTextToken};
 pub use menu::{MenuItem, menu};
 pub use messages::{

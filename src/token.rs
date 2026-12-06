@@ -85,7 +85,9 @@ impl ApiToken {
     ///
     /// When it can't be deleted.
     pub async fn revoke(self) -> laravel::Result<()> {
-        self.delete().await
+        crate::holder::revoke_where(ApiToken::id.eq(self.id)).await?;
+
+        Ok(())
     }
 
     /// The tokens of the holder of `kind` with key `id`, newest first.

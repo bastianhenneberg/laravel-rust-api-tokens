@@ -9,6 +9,7 @@ use laravel::prelude::*;
 use laravel::validation::{Validate, invalid};
 
 use crate::ability::EVERY_ABILITY;
+use crate::events::TokenIssued;
 use crate::holder::stored_holder_id;
 use crate::messages::{ABILITY_NOT_GRANTABLE, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS, UNKNOWN_ABILITY};
 use crate::plain::{self, SECRET_LENGTH};
@@ -138,6 +139,16 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
                 abilities: Json(abilities.clone()),
                 expires_at,
             })
+            .await?;
+            TokenIssued {
+                holder_type: token.holder_type.clone(),
+                holder_id: token.holder_id,
+                token_id: token.id,
+                name: token.name.clone(),
+                abilities: token.abilities.0.clone(),
+                expires_at: token.expires_at,
+            }
+            .dispatch()
             .await?;
 
             Ok((token, secret))

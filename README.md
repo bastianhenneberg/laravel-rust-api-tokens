@@ -263,6 +263,16 @@ Abilities are constants, so routes, checks and code that issues tokens name them
 
 An application that issued tokens of its own, `<prefix>_<id>_<secret>` with a SHA-256 hash of the secret, moves them into `api_tokens` with `issued_without_checksum` set to true, and switches on `accept_tokens_without_checksum()`: their tokens keep working, and new ones get the checksum. Only the marked rows may come without a checksum; a token the package issued, cut short of its checksum, is refused and counts as a failed token. This is a help for moving over, not a second format: a new application leaves it off. Every moved token needs an expiry; give tokens that had none one, such as a year from the move, and tell their holders.
 
+## Events
+
+Issuing a token dispatches `laravel_rust_api_tokens::events::TokenIssued` with its holder, key, name, abilities and
+expiry, and revoking dispatches `TokensRevoked` with the holder and the key and name of each token, one for each holder
+that had any: from the page, the console, `ApiToken::revoke`, `revoke_tokens`, `revoke_tokens_of` and
+`revoke_tokens_held_by` alike. Neither carries the secret or its hash. Both come inside the transaction that issues or
+deletes the tokens: listen with `#[listener(at_dispatch)]` to act in it, such as to write an audit log entry that stays
+or goes with the change. They don't say who acted: the listener runs in the request, command or job that did, and reads
+that from there. `prune_expired` deletes tokens that ran out, which revokes nothing, and dispatches no event.
+
 ## The routes
 
 | Method | Path | With `ui` | As JSON |
