@@ -1,6 +1,6 @@
 //! The stored token.
 
-use laravel::db::Json;
+use laravel::db::{self, Json};
 use laravel::model::model;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::ability::EVERY_ABILITY;
+use crate::events::{RevokedToken, TokensRevoked};
 use crate::{Ability, HasApiTokens};
 
 /// A personal API token, acting as its holder within its abilities until it expires or is revoked.
@@ -79,15 +80,35 @@ impl ApiToken {
             && H::Key::try_from(self.holder_id).is_ok_and(|key| key == holder.token_holder_id())
     }
 
-    /// Revokes the token: it stops working at once, and its row is gone.
+    /// Revokes the token: it stops working at once, and its row is gone. Deleted as a model, so that listeners of
+    /// [`Deleted<ApiToken>`](laravel::model::Deleted) hear of it, and told as [`TokensRevoked`] in the same transaction.
     ///
     /// # Errors
     ///
-    /// When it can't be deleted.
+    /// When it can't be deleted, or a listener of the event in the transaction fails.
     pub async fn revoke(self) -> laravel::Result<()> {
-        crate::holder::revoke_where(ApiToken::id.eq(self.id)).await?;
+        db::transaction(async |_| {
+            let Some(token) = ApiToken::query()
+                .filter(ApiToken::id.eq(self.id))
+                .lock_for_update()
+                .first()
+                .await?
+            else {
+                return Ok(());
+            };
+            let revoked = TokensRevoked {
+                holder_type: token.holder_type.clone(),
+                holder_id: token.holder_id,
+                tokens: vec![RevokedToken {
+                    id: token.id,
+                    name: token.name.clone(),
+                }],
+            };
+            token.delete().await?;
 
-        Ok(())
+            revoked.dispatch().await
+        })
+        .await
     }
 
     /// The tokens of the holder of `kind` with key `id`, newest first.

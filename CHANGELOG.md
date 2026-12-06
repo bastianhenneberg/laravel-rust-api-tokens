@@ -21,8 +21,11 @@ Issuing and revoking tokens is told as events, for an audit log or anything else
 
 ### Changed
 
-- Revoking reads the tokens under a lock before deleting them by key, one query more, so the event names exactly the
-  tokens deleted. A token issued while every token of its holder is being revoked stays.
+- Revoking the tokens of one or several holders runs in a transaction that reads them under a lock before deleting them
+  by key, so the event names exactly the tokens deleted: three queries more (the transaction's start and end, and the
+  read), whatever the number of tokens. A token issued while every token of its holder is being revoked stays.
+- `ApiToken::revoke` reads its token under a lock in a transaction, three queries more. It still deletes it as a model:
+  listeners of `Deleted<ApiToken>` hear of it as before, and `TokensRevoked` follows in the same transaction.
 
 ### Semver
 

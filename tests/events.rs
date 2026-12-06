@@ -6,6 +6,7 @@ mod robot;
 
 use common::{READ_POSTS, User, WRITE_POSTS, token_for};
 use laravel::event::{self, Event};
+use laravel::model::Deleted;
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::events::{TokenIssued, TokensRevoked};
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens, prune_expired, revoke_tokens_held_by, revoke_tokens_of};
@@ -87,6 +88,26 @@ async fn every_way_of_revoking_tells_the_tokens_of_each_holder(_app: Application
         ]
     );
     assert_eq!(ApiToken::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn revoking_one_token_still_deletes_it_as_a_model(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let phone = ada.create_token("Phone").await?.token;
+    let id = phone.id;
+    let events = event::fake();
+
+    phone.revoke().await?;
+
+    let deleted: Vec<i64> = events
+        .dispatched::<Deleted<ApiToken>>()
+        .iter()
+        .map(|event| event.model.id)
+        .collect();
+    assert_eq!(deleted, [id], "listeners of the model's deletion hear of it, as before");
+    assert_eq!(revoked(&events), [("user".to_owned(), ada.id, names(&["Phone"]))]);
 
     Ok(())
 }
