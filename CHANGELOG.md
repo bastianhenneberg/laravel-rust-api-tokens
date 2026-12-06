@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## 0.2.3 – unreleased
+## 0.2.3 – 2026-12-06
 
 Issuing and revoking tokens is told as events, for an audit log or anything else that needs to know.
 
