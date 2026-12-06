@@ -4,13 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.2 – 2026-12-06
+
+Tested on every database laravel-rust supports: PostgreSQL, MySQL, MariaDB and SQLite.
 
 ### Changed
 
 - Tested on PostgreSQL, MySQL 8.4, MariaDB 11.8 and SQLite: CI runs the tests on all four, and so does
-  `scripts/rust-like-ci.sh`. The
-  code needed no change; the test of the lock for a holder's tokens expects each database's own queries.
+  `scripts/rust-like-ci.sh`. The code needed no change; the test of the lock for a holder's tokens expects each
+  database's own queries.
 
 ## 0.2.1 – 2026-12-05
 
