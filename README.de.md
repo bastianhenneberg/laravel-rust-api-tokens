@@ -263,6 +263,19 @@ Fähigkeiten sind Konstanten, also nennen Routen, Prüfungen und Code, der Token
 
 Eine Anwendung, die eigene Tokens ausgestellt hat, `<Präfix>_<Id>_<Geheimnis>` mit einem SHA-256-Hash des Geheimnisses, zieht sie nach `api_tokens` um, setzt dabei `issued_without_checksum` auf true und schaltet `accept_tokens_without_checksum()` ein: Die alten Tokens funktionieren weiter, neue bekommen die Prüfsumme. Nur die markierten Zeilen dürfen ohne Prüfsumme kommen; ein Token, das das Paket ausgestellt hat, wird ohne seine Prüfsumme abgewiesen und zählt als Fehlversuch. Das ist eine Hilfe für den Umzug, kein zweites Format: Eine neue Anwendung lässt es aus. Jedes umgezogene Token braucht einen Ablauf; gib Tokens, die keinen hatten, einen, etwa ein Jahr ab dem Umzug, und sag es ihren Inhabern.
 
+## Ereignisse
+
+Ein ausgestelltes Token meldet `laravel_rust_api_tokens::events::TokenIssued` mit Besitzer, Kennung, Name, Fähigkeiten
+und Ablauf. Ein Widerruf meldet `TokensRevoked` mit dem Besitzer sowie Kennung und Namen jedes Tokens, eines je
+Besitzer, der welche hatte: von der Seite, aus der Konsole, aus `ApiToken::revoke`, `revoke_tokens`, `revoke_tokens_of`
+und `revoke_tokens_held_by` gleichermaßen. Keines trägt das Geheimnis oder seinen Hash. Beide kommen in der Transaktion,
+die die Tokens ausstellt oder löscht: Höre mit `#[listener(at_dispatch)]` darauf, um in ihr zu handeln, etwa um einen
+Eintrag ins Änderungsprotokoll zu schreiben, der mit der Änderung bleibt oder geht. Wer gehandelt hat, sagen sie nicht:
+Der Listener läuft in der Anfrage, dem Befehl oder dem Job, der es tat, und liest es von dort. `prune_expired` löscht
+abgelaufene Tokens, widerruft damit nichts und meldet nichts. `ApiToken::revoke` löscht sein Token als Model, ein
+Listener auf `laravel::model::Deleted<ApiToken>` erfährt also auch davon; die Wege, die mehrere Tokens widerrufen,
+löschen per Abfrage und melden sie nur über `TokensRevoked`.
+
 ## Die Routen
 
 | Methode | Pfad | Mit `ui` | Als JSON |

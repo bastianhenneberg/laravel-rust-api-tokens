@@ -272,6 +272,8 @@ that had any: from the page, the console, `ApiToken::revoke`, `revoke_tokens`, `
 deletes the tokens: listen with `#[listener(at_dispatch)]` to act in it, such as to write an audit log entry that stays
 or goes with the change. They don't say who acted: the listener runs in the request, command or job that did, and reads
 that from there. `prune_expired` deletes tokens that ran out, which revokes nothing, and dispatches no event.
+`ApiToken::revoke` deletes its token as a model, so a listener of `laravel::model::Deleted<ApiToken>` hears of it too;
+the ways that revoke several tokens delete them by query and tell them only through `TokensRevoked`.
 
 ## The routes
 
