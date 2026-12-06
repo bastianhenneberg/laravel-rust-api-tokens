@@ -1,5 +1,6 @@
 //! The limit on a holder's tokens holds when tokens are issued at the same moment: counting and storing run in one
-//! transaction, under a lock for the holder. Its own binary, as `db::listen` hears every query of the process.
+//! transaction, under a lock for the holder: Postgres's advisory lock, MySQL's lock on the holder's rows and the gap
+//! after them, SQLite's single writer. Its own binary, as `db::listen` hears every query of the process.
 //!
 //! All queries of a test share one connection, so two tokens issued "at once" here run one after the other; the tests
 //! check the lock itself instead.
@@ -11,7 +12,7 @@ mod robot;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use common::{User, token_for};
-use laravel::db;
+use laravel::db::{self, Driver};
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::HasApiTokens;
 use robot::Robot;
@@ -38,22 +39,42 @@ async fn a_token_is_counted_and_stored_in_one_transaction_after_the_holders_lock
 
     token_for(&ada, &[]).await?;
 
-    assert_eq!(
-        *queries.lock().unwrap_or_else(PoisonError::into_inner),
-        [
+    let count = r#"select count(*) as "aggregate" from "api_tokens" where "api_tokens"."holder_type" = $1 and "api_tokens"."holder_id" = $2 and "api_tokens"."expires_at" > $3"#;
+    let insert = r#"insert into "api_tokens" ("holder_type", "holder_id", "name", "secret_hash", "issued_without_checksum", "abilities", "expires_at", "created_at", "updated_at") values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *"#;
+    let expected = match db::default_connection()?.driver() {
+        Driver::Postgres => vec![
             "begin",
             "select pg_advisory_xact_lock(hashtextextended($1, 0))",
-            r#"select count(*) as "aggregate" from "api_tokens" where "api_tokens"."holder_type" = $1 and "api_tokens"."holder_id" = $2 and "api_tokens"."expires_at" > $3"#,
-            r#"insert into "api_tokens" ("holder_type", "holder_id", "name", "secret_hash", "issued_without_checksum", "abilities", "expires_at", "created_at", "updated_at") values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *"#,
+            count,
+            insert,
             "commit",
-        ]
-    );
+        ],
+        Driver::MySql | Driver::MariaDb => vec![
+            "begin",
+            "select count(*) as `aggregate` from (select null as `aggregate_value` from `api_tokens` where `api_tokens`.`holder_type` = ? and `api_tokens`.`holder_id` = ? and `api_tokens`.`expires_at` > ? for update) as `aggregate_table`",
+            "insert into `api_tokens` (`holder_type`, `holder_id`, `name`, `secret_hash`, `issued_without_checksum`, `abilities`, `expires_at`, `created_at`, `updated_at`) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "select `api_tokens`.* from `api_tokens` where `api_tokens`.`id` = ? limit 1",
+            "commit",
+        ],
+        Driver::Sqlite => vec![
+            "begin",
+            "select count(*) as `aggregate` from `api_tokens` where `api_tokens`.`holder_type` = ? and `api_tokens`.`holder_id` = ? and `api_tokens`.`expires_at` > ?",
+            "insert into `api_tokens` (`holder_type`, `holder_id`, `name`, `secret_hash`, `issued_without_checksum`, `abilities`, `expires_at`, `created_at`, `updated_at`) values (?, ?, ?, ?, ?, ?, ?, ?, ?) returning *",
+            "commit",
+        ],
+    };
+
+    assert_eq!(*queries.lock().unwrap_or_else(PoisonError::into_inner), expected);
 
     Ok(())
 }
 
 #[laravel::test(app = common::create)]
 async fn the_lock_is_one_per_holder_by_kind_and_key(_app: Application) -> laravel::Result<()> {
+    // Only Postgres locks a key of the package's choosing; MySQL locks the rows the count reads.
+    if db::default_connection()?.driver() != Driver::Postgres {
+        return Ok(());
+    }
     let ada = User::named("Ada").await?;
     let robot = Robot::numbered(ada.id);
 

@@ -32,7 +32,7 @@ routing.api(|route| {
 ## Voraussetzungen
 
 - Rust 1.99 oder neuer
-- `laravel-rust` 0.2 mit einem Datenbanktreiber, und die Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Pakets liegt. Die Tests laufen auf PostgreSQL.
+- `laravel-rust` 0.2 mit einem Datenbanktreiber, und die Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Pakets liegt. Getestet sind PostgreSQL, MySQL und SQLite, MySQL als 8.4; MariaDB nimmt das SQL von MySQL, ohne eigene Tests.
 
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
@@ -369,17 +369,17 @@ Führe nach `cargo update` mit `ui` `laravel api-tokens:ui` aus, damit die Seite
 
 - **Keine Cookies.** Tokens sind für Programme und Geräte; eine eigene Single-Page-Anwendung meldet sich über die Session an.
 - **Eine Art Inhaber je Guard.** Eine Route nimmt die Tokens einer Art Inhaber an.
-- **Die Grenze für die Tokens eines Inhabers hält je Datenbank.** Gezählt und gespeichert wird in einer Transaktion, unter einem Advisory Lock für den Inhaber auf PostgreSQL und einer Sperre auf seine Tokens und die Lücke dahinter auf MySQL und MariaDB; SQLite schreibt eine Transaktion nach der anderen. Auf MySQL und MariaDB braucht diese Lückensperre die Standard-Isolationsstufe `REPEATABLE READ`; auf PostgreSQL braucht der Advisory Lock dessen Standard, `READ COMMITTED`: Unter `REPEATABLE READ` zählt die Abfrage den Stand von vor der Sperre und es kommen mehr Tokens als die Grenze durch, unter `SERIALIZABLE` hält die Grenze, aber gleichzeitiges Ausstellen scheitert mit einem Serverfehler. Die Tests laufen auf PostgreSQL.
+- **Die Grenze für die Tokens eines Inhabers hält je Datenbank.** Gezählt und gespeichert wird in einer Transaktion, unter einem Advisory Lock für den Inhaber auf PostgreSQL und einer Sperre auf seine Tokens und die Lücke dahinter auf MySQL und MariaDB; SQLite schreibt eine Transaktion nach der anderen. Auf MySQL und MariaDB braucht diese Lückensperre die Standard-Isolationsstufe `REPEATABLE READ`; auf PostgreSQL braucht der Advisory Lock dessen Standard, `READ COMMITTED`: Unter `REPEATABLE READ` zählt die Abfrage den Stand von vor der Sperre und es kommen mehr Tokens als die Grenze durch, unter `SERIALIZABLE` hält die Grenze, aber gleichzeitiges Ausstellen scheitert mit einem Serverfehler.
 - **An den Rate-Limiter des Frameworks gebunden.** Die Grenze für gleichzeitige Abfragen nimmt und gibt Plätze mit `Bucket` aus `laravel-rust-cache`, das das Framework mitbringt, aber nicht re-exportiert. Das Paket verlangt dieselbe Version wie `laravel-rust`, es ist also die Kopie des Frameworks und zählt im Standard-Cache der Anwendung; geprüft wird das mit jeder Version des Frameworks. Falsche Tokens zählen mit `laravel::rate_limit`, das seine 30 Versuche auf einmal erlaubt und dann alle zwei Sekunden einen zurückgibt. Mit dem Datenbank-Cache kosten gleichzeitige Tokens einer Adresse jedes rund 50 Cache-Abfragen und bis zu rund 200, wenn Hunderte zusammen kommen, weil sich die Plätze, die sie nehmen und zurückgeben, gegenseitig verändern; ein Token, dessen Platz oder Fehlversuch deshalb nicht gezählt werden kann, bekommt `429` mit `Retry-After: 1`.
 
 ## Entwickeln
 
 ```sh
 cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo test --all-features --locked             # braucht PostgreSQL unter DATABASE_URL
+cargo test --all-features --locked             # gegen die Datenbank unter DATABASE_URL: postgres://, mysql:// oder sqlite://
 cargo test --no-default-features --locked      # nur der Kern
 cargo deny check
-scripts/rust-like-ci.sh                        # die Rust-Jobs der CI mit deren Rust-Version, in Docker, mit eigenem PostgreSQL
+scripts/rust-like-ci.sh                        # die Rust-Jobs der CI mit deren Rust-Version, in Docker, mit eigenem PostgreSQL, MySQL und SQLite
 npm ci && npm run types:check && npm run check && npm test   # die Seite, gegen Platzhalter für shadcn/ui
 ```
 

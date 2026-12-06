@@ -32,7 +32,7 @@ routing.api(|route| {
 ## Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.2 with a database driver, and the `features` table (`laravel::feature::table!()`), where the package's switch is kept. The tests run on PostgreSQL.
+- `laravel-rust` 0.2 with a database driver, and the `features` table (`laravel::feature::table!()`), where the package's switch is kept. PostgreSQL, MySQL and SQLite are tested, MySQL as 8.4; MariaDB takes MySQL's SQL, without tests of its own.
 
 | Feature | Default | What it does |
 | --- | --- | --- |
@@ -356,17 +356,17 @@ After `cargo update`, run `laravel api-tokens:ui` with `ui`, so the page in `res
 
 - **No cookies.** Tokens are for programs and devices; a single-page application of your own signs in with the session.
 - **One holder type per guard.** A route takes the tokens of one kind of holder.
-- **The limit on a holder's tokens holds per database.** Tokens are counted and stored in one transaction, under an advisory lock for the holder on PostgreSQL and a lock on the holder's tokens and the gap after them on MySQL and MariaDB; SQLite writes one transaction at a time. On MySQL and MariaDB that gap lock needs the default isolation level, `REPEATABLE READ`; on PostgreSQL the advisory lock needs its default, `READ COMMITTED`: under `REPEATABLE READ` the count reads from before the lock and more tokens than the limit get through, under `SERIALIZABLE` the limit holds but issuing at the same moment fails with a server error. The tests run on PostgreSQL.
+- **The limit on a holder's tokens holds per database.** Tokens are counted and stored in one transaction, under an advisory lock for the holder on PostgreSQL and a lock on the holder's tokens and the gap after them on MySQL and MariaDB; SQLite writes one transaction at a time. On MySQL and MariaDB that gap lock needs the default isolation level, `REPEATABLE READ`; on PostgreSQL the advisory lock needs its default, `READ COMMITTED`: under `REPEATABLE READ` the count reads from before the lock and more tokens than the limit get through, under `SERIALIZABLE` the limit holds but issuing at the same moment fails with a server error.
 - **Bound to the framework's rate limiter.** The limit on lookups at once takes and gives back places with `Bucket` from `laravel-rust-cache`, which the framework brings but doesn't re-export. The package asks for the same version as `laravel-rust`, so it is the framework's own copy, counting in the application's default cache store, and checks it with every framework release. Failed tokens count with `laravel::rate_limit`, which allows its 30 attempts at once and then gives one back every two seconds. With the database cache store, tokens arriving at once from one address cost some 50 cache queries each, and up to some 200 when hundreds arrive together, as the places they take and give back keep changing under each other; a token whose place or failure can't be counted for that reason gets `429` with `Retry-After: 1`.
 
 ## Developing
 
 ```sh
 cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo test --all-features --locked             # needs PostgreSQL at DATABASE_URL
+cargo test --all-features --locked             # against the database at DATABASE_URL: postgres://, mysql:// or sqlite://
 cargo test --no-default-features --locked      # the core alone
 cargo deny check
-scripts/rust-like-ci.sh                        # CI's Rust jobs with the Rust CI pins, in Docker, with its own PostgreSQL
+scripts/rust-like-ci.sh                        # CI's Rust jobs with the Rust CI pins, in Docker, with its own PostgreSQL, MySQL and SQLite
 npm ci && npm run types:check && npm run check && npm test   # the page, against stand-ins for shadcn/ui
 ```
 
