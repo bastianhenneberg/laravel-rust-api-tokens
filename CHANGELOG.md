@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.1 – 2026-12-07
+
+### Added
+
+- `HasApiTokens::forget_token_holder()` for a holder that is being deleted: it revokes the holder's tokens and then
+  dispatches the new event `TokenHolderDeleted` with the holder's kind and key, also for a holder without tokens. Call
+  it in the transaction that deletes the holder, so packages built on tokens, such as OAuth, remove what they keep for
+  it in that transaction too.
+
 ## 0.3.0 – 2026-12-07
 
 A token can be bound to one resource, as an OAuth authorization server issues them for an MCP endpoint, and can live

@@ -165,7 +165,7 @@ use laravel_rust_api_tokens::HasApiTokens;
 })
 ```
 
-This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so revoke them where a holder is deleted: `user.revoke_tokens()`. A deleted holder's tokens open nothing anyway, and pruning clears them out once they expire. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired. `api-tokens:list` and `api-tokens:revoke-all` know only holders that exist; revoke a deleted holder's token sooner with `api-tokens:revoke <id>`.
+This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so where a holder is deleted, call `user.forget_token_holder()` in the same transaction: it revokes the tokens and dispatches `TokenHolderDeleted`, so packages built on them, such as OAuth, remove what they keep for the holder. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired. `api-tokens:list` and `api-tokens:revoke-all` know only holders that exist; revoke a deleted holder's token sooner with `api-tokens:revoke <id>`.
 
 For many holders at once there are two functions, each with one query however many holders and kinds. Each holder's kind comes from its `holder_kind()`, never from a string, so the tokens of another kind with the same key stay untouched:
 
@@ -293,6 +293,8 @@ or goes with the change. They don't say who acted: the listener runs in the requ
 that from there. `prune_expired` deletes tokens that ran out, which revokes nothing, and dispatches no event.
 `ApiToken::revoke` deletes its token as a model, so a listener of `laravel::model::Deleted<ApiToken>` hears of it too;
 the ways that revoke several tokens delete them by query and tell them only through `TokensRevoked`.
+`forget_token_holder` dispatches `TokenHolderDeleted` with the holder's kind and key after its `TokensRevoked`, also for
+a holder that had no tokens, so what is built on tokens and outlives them goes with the holder.
 
 ## The routes
 

@@ -43,6 +43,21 @@ pub struct TokensRevoked {
     pub tokens: Vec<RevokedToken>,
 }
 
+/// A holder is being deleted, and with it everything kept for it: its tokens are revoked already, with
+/// [`TokensRevoked`] dispatched just before this.
+///
+/// For what is built on tokens and keeps the holder's kind and key too, such as an OAuth client acting for the holder:
+/// a listener `at_dispatch` removes it in the transaction that deletes the holder. Dispatched by
+/// [`forget_token_holder`](crate::HasApiTokens::forget_token_holder), whether the holder had tokens or not.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct TokenHolderDeleted {
+    /// What kind of holder it was.
+    pub holder_type: String,
+    /// Its key among holders of that kind.
+    pub holder_id: i64,
+}
+
 /// A token as it was when it was revoked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

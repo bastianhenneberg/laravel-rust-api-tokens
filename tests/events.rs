@@ -8,7 +8,7 @@ use common::{READ_POSTS, User, WRITE_POSTS, token_for};
 use laravel::event::{self, Event};
 use laravel::model::Deleted;
 use laravel::testing::prelude::*;
-use laravel_rust_api_tokens::events::{TokenIssued, TokensRevoked};
+use laravel_rust_api_tokens::events::{TokenHolderDeleted, TokenIssued, TokensRevoked};
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens, prune_expired, revoke_tokens_held_by, revoke_tokens_of};
 use robot::Robot;
 
@@ -188,6 +188,72 @@ async fn pruning_expired_tokens_revokes_nothing(app: Application) -> laravel::Re
     assert_eq!(prune_expired(24).await?, 1);
 
     events.assert_nothing_dispatched();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn forgetting_a_holder_revokes_its_tokens_and_tells_it_is_deleted(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let robot = Robot::numbered(ada.id);
+    ada.create_token("Phone").await?;
+    ada.create_token("Laptop").await?;
+    robot.create_token("Arm").await?;
+    let events = event::fake();
+
+    assert_eq!(ada.forget_token_holder().await?, 2);
+
+    assert_eq!(
+        revoked(&events),
+        [("user".to_owned(), ada.id, names(&["Phone", "Laptop"]))]
+    );
+    let deleted = events.dispatched::<TokenHolderDeleted>();
+    assert_eq!(deleted.len(), 1);
+    assert_eq!(
+        (deleted[0].holder_type.as_str(), deleted[0].holder_id),
+        ("user", ada.id)
+    );
+    assert_eq!(
+        robot.tokens().await?.len(),
+        1,
+        "a holder of another kind with the same key keeps its tokens"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_holder_without_tokens_is_forgotten_too(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let events = event::fake();
+
+    assert_eq!(ada.forget_token_holder().await?, 0);
+
+    events
+        .assert_not_dispatched::<TokensRevoked>()
+        .assert_dispatched_times::<TokenHolderDeleted>(1);
+
+    Ok(())
+}
+
+fn refusing_to_forget() -> Application {
+    common::configure(common::provider())
+        .with_events(|events, _| {
+            events.listen_at_dispatch(async |_: Event<TokenHolderDeleted>| -> laravel::Result<()> {
+                Err(laravel::abort_with(500, "the listener refuses"))
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = refusing_to_forget)]
+async fn a_listener_that_fails_to_forget_the_holder_keeps_its_tokens(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    ada.create_token("Phone").await?;
+
+    assert!(undone(ada.forget_token_holder().await));
+
+    assert_eq!(ada.tokens().await?.len(), 1);
 
     Ok(())
 }

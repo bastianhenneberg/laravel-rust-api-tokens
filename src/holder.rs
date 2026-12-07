@@ -7,7 +7,7 @@ use laravel::db::{self, col};
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::events::{RevokedToken, TokensRevoked};
+use crate::events::{RevokedToken, TokenHolderDeleted, TokensRevoked};
 use crate::{Ability, ApiToken, PendingToken};
 
 /// The kind of holder every application has: its users.
@@ -33,10 +33,9 @@ pub const USER: &str = "user";
 /// }
 /// ```
 ///
-/// Tokens keep their holder's kind and key, not a foreign key, so nothing deletes them along with a holder: revoke
-/// them where holders are deleted, with [`revoke_tokens`](HasApiTokens::revoke_tokens), or [`revoke_tokens_of`] for
-/// many at once. A deleted holder's tokens already open nothing, and `api-tokens:prune-expired` clears them out once
-/// they expire.
+/// Tokens keep their holder's kind and key, not a foreign key, so nothing deletes them along with a holder: where a
+/// holder is deleted, call [`forget_token_holder`](HasApiTokens::forget_token_holder) in the same transaction. It
+/// revokes the tokens and tells the packages built on them, such as OAuth, to remove what they keep for the holder.
 pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// The type of its key: `u64` in an application from `laravel new --rust`, `i64` where the models say so. Tokens
     /// store it as a signed 64-bit `holder_id`; a key that doesn't fit there can't hold a token.
@@ -108,6 +107,41 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// Returns how many there were.
     fn revoke_tokens(&self) -> impl Future<Output = laravel::Result<u64>> + Send {
         revoke_tokens_of(std::slice::from_ref(self))
+    }
+
+    /// Forgets the holder, which is being deleted: revokes its tokens and dispatches [`TokenHolderDeleted`], so what
+    /// other packages keep for it goes too, such as the OAuth clients acting for it. Returns how many tokens there
+    /// were.
+    ///
+    /// Call it in the transaction that deletes the holder, so the holder and all that was kept for it are gone
+    /// together, or none of it is.
+    ///
+    /// ```ignore
+    /// db::transaction(async |_| {
+    ///     user.forget_token_holder().await?;
+    ///     user.delete().await
+    /// })
+    /// .await?;
+    /// ```
+    fn forget_token_holder(&self) -> impl Future<Output = laravel::Result<u64>> + Send {
+        let kind = self.holder_kind();
+
+        async move {
+            let holder_id = stored_holder_id(self)?;
+
+            db::transaction(async |_| {
+                let revoked = self.revoke_tokens().await?;
+                TokenHolderDeleted {
+                    holder_type: kind.to_owned(),
+                    holder_id,
+                }
+                .dispatch()
+                .await?;
+
+                Ok(revoked)
+            })
+            .await
+        }
     }
 }
 

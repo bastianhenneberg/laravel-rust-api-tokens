@@ -165,7 +165,7 @@ use laravel_rust_api_tokens::HasApiTokens;
 })
 ```
 
-Das erfasst `Auth::update_password` und jedes andere Speichern des Passworts. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; widerrufe sie also dort, wo ein Inhaber gelöscht wird: `user.revoke_tokens()`. Die Tokens eines gelöschten Inhabers öffnen ohnehin nichts, und das Aufräumen entfernt sie nach ihrem Ablauf. Plane `api-tokens:prune-expired` täglich ein, um abgelaufene Tokens wegzuräumen. `api-tokens:list` und `api-tokens:revoke-all` kennen nur Inhaber, die es gibt; ein Token eines gelöschten Inhabers widerrufst du früher mit `api-tokens:revoke <id>`.
+Das erfasst `Auth::update_password` und jedes andere Speichern des Passworts. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; rufe also dort, wo ein Inhaber gelöscht wird, in derselben Transaktion `user.forget_token_holder()` auf: Das widerruft die Tokens und schickt `TokenHolderDeleted`, damit Pakete, die auf Tokens aufbauen, etwa OAuth, entfernen, was sie für den Inhaber aufbewahren. Plane `api-tokens:prune-expired` täglich ein, um abgelaufene Tokens wegzuräumen. `api-tokens:list` und `api-tokens:revoke-all` kennen nur Inhaber, die es gibt; ein Token eines gelöschten Inhabers widerrufst du früher mit `api-tokens:revoke <id>`.
 
 Für viele Inhaber auf einmal gibt es zwei Funktionen, jede mit einer Abfrage, gleich wie viele Inhaber und Arten. Die Art jedes Inhabers kommt aus seinem `holder_kind()`, nie aus einer Zeichenkette; die Tokens einer anderen Art mit demselben Schlüssel bleiben also unberührt:
 
@@ -294,6 +294,8 @@ Der Listener läuft in der Anfrage, dem Befehl oder dem Job, der es tat, und lie
 abgelaufene Tokens, widerruft damit nichts und meldet nichts. `ApiToken::revoke` löscht sein Token als Model, ein
 Listener auf `laravel::model::Deleted<ApiToken>` erfährt also auch davon; die Wege, die mehrere Tokens widerrufen,
 löschen per Abfrage und melden sie nur über `TokensRevoked`.
+`forget_token_holder` meldet nach seinem `TokensRevoked` `TokenHolderDeleted` mit Art und Schlüssel des Inhabers, auch
+für einen Inhaber ohne Tokens, damit geht, was auf Tokens aufbaut und sie überdauert, mit dem Inhaber.
 
 ## Die Routen
 
