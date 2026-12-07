@@ -139,7 +139,11 @@ async fn revoking_a_bound_token_tells_its_resource(_app: Application) -> laravel
     ada.revoke_tokens().await?;
 
     let revoked = events.dispatched::<laravel_rust_api_tokens::events::TokensRevoked>();
-    let resources: Vec<Option<&str>> = revoked[0].tokens.iter().map(|token| token.resource.as_deref()).collect();
+    let resources: Vec<Option<&str>> = revoked[0]
+        .tokens
+        .iter()
+        .map(|token| token.resource.as_deref())
+        .collect();
     assert_eq!(resources, [Some(RESOURCE), None]);
 
     Ok(())

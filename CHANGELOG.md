@@ -16,8 +16,7 @@ minutes instead of days.
 2. Nothing else changes for the tokens you have. `resource` is `NULL` for every token issued before and for every token
    issued without `for_resource`, and such a token opens every route its abilities allow, as before: the guard,
    `authenticate` and `authenticate_for` let it in.
-3. Code that builds an `ApiToken` or `RevokedToken` by its fields, rather than through the package, names the new field
-   `resource`.
+3. Code that builds an `ApiToken` by its fields, rather than through the package, names the new field `resource`.
 
 ### Added
 
