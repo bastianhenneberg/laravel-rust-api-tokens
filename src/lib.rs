@@ -1,5 +1,8 @@
 //! Personal API tokens for Laravel for Rust applications.
 //!
+//! Early release: the API may still change before 1.0. Versions follow semver, so a change that breaks your code
+//! comes with a new minor version (0.x) and a note in CHANGELOG.md.
+//!
 //! A holder, usually a user, issues bearer tokens for programs and devices. Each token acts as its holder within its
 //! abilities, always expires, and can be revoked at any time. Requests send it in `Authorization: Bearer`; routes
 //! take it through [`ApiTokenGuard`] and [`RequireAbilities`], and answer as RFC 6750 asks.
