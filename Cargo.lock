@@ -1704,7 +1704,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-api-tokens"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "crc",
  "form_urlencoded",

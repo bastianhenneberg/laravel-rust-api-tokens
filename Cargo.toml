@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-api-tokens"
-version = "0.2.3"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Personal API tokens for Laravel for Rust applications: bearer tokens with abilities and an expiry."
