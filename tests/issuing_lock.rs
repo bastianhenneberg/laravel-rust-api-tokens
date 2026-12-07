@@ -39,10 +39,10 @@ async fn a_token_is_counted_and_stored_in_one_transaction_after_the_holders_lock
 
     token_for(&ada, &[]).await?;
 
-    let count = r#"select count(*) as "aggregate" from "api_tokens" where "api_tokens"."holder_type" = $1 and "api_tokens"."holder_id" = $2 and "api_tokens"."expires_at" > $3"#;
-    let insert = r#"insert into "api_tokens" ("holder_type", "holder_id", "name", "secret_hash", "issued_without_checksum", "abilities", "expires_at", "created_at", "updated_at") values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *"#;
-    let count_locked = "select count(*) as `aggregate` from (select null as `aggregate_value` from `api_tokens` where `api_tokens`.`holder_type` = ? and `api_tokens`.`holder_id` = ? and `api_tokens`.`expires_at` > ? for update) as `aggregate_table`";
-    let insert_unquoted = "insert into `api_tokens` (`holder_type`, `holder_id`, `name`, `secret_hash`, `issued_without_checksum`, `abilities`, `expires_at`, `created_at`, `updated_at`) values (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    let count = r#"select count(*) as "aggregate" from "api_tokens" where "api_tokens"."holder_type" = $1 and "api_tokens"."holder_id" = $2 and "api_tokens"."resource" is null and "api_tokens"."expires_at" > $3"#;
+    let insert = r#"insert into "api_tokens" ("holder_type", "holder_id", "name", "secret_hash", "issued_without_checksum", "abilities", "expires_at", "resource", "created_at", "updated_at") values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *"#;
+    let count_locked = "select count(*) as `aggregate` from (select null as `aggregate_value` from `api_tokens` where `api_tokens`.`holder_type` = ? and `api_tokens`.`holder_id` = ? and `api_tokens`.`resource` is null and `api_tokens`.`expires_at` > ? for update) as `aggregate_table`";
+    let insert_unquoted = "insert into `api_tokens` (`holder_type`, `holder_id`, `name`, `secret_hash`, `issued_without_checksum`, `abilities`, `expires_at`, `resource`, `created_at`, `updated_at`) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
     let insert_returning = format!("{insert_unquoted} returning *");
     let expected = match db::default_connection()?.driver() {
         Driver::Postgres => vec![
@@ -63,7 +63,7 @@ async fn a_token_is_counted_and_stored_in_one_transaction_after_the_holders_lock
         Driver::MariaDb => vec!["begin", count_locked, &insert_returning, "commit"],
         Driver::Sqlite => vec![
             "begin",
-            "select count(*) as `aggregate` from `api_tokens` where `api_tokens`.`holder_type` = ? and `api_tokens`.`holder_id` = ? and `api_tokens`.`expires_at` > ?",
+            "select count(*) as `aggregate` from `api_tokens` where `api_tokens`.`holder_type` = ? and `api_tokens`.`holder_id` = ? and `api_tokens`.`resource` is null and `api_tokens`.`expires_at` > ?",
             &insert_returning,
             "commit",
         ],

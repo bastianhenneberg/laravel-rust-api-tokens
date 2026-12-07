@@ -36,14 +36,23 @@ struct TokenName {
 /// Awaiting it fails under `name` when it is empty, longer than 255 characters or holds control or invisible
 /// characters, line separators or characters that show as blank ("The :attribute field can't contain control or
 /// invisible characters.") or with [`TOO_MANY_TOKENS`], [`UNKNOWN_ABILITY`] or [`ABILITY_NOT_GRANTABLE`] under
-/// `abilities`, [`LIFETIME_OUT_OF_RANGE`] under `expires_in_days`, or when the token can't be stored.
+/// `abilities`, [`LIFETIME_OUT_OF_RANGE`] under `expires_in_days` or `expires_in_minutes`, or when the token can't be
+/// stored.
 #[derive(Debug)]
 #[must_use = "a token is issued only when awaited"]
 pub struct PendingToken<'a, H> {
     holder: &'a H,
     name: String,
     abilities: Vec<String>,
-    days: Option<u16>,
+    lifetime: Option<Lifetime>,
+    resource: Option<String>,
+}
+
+/// How long a token is asked to work.
+#[derive(Debug, Clone, Copy)]
+enum Lifetime {
+    Days(u16),
+    Minutes(u32),
 }
 
 impl<'a, H: HasApiTokens> PendingToken<'a, H> {
@@ -52,7 +61,8 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
             holder,
             name,
             abilities: Vec::new(),
-            days: None,
+            lifetime: None,
+            resource: None,
         }
     }
 
@@ -82,7 +92,28 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
     /// application gives a token unless asked otherwise.
     pub fn expires_in_days(self, days: u16) -> Self {
         Self {
-            days: Some(days),
+            lifetime: Some(Lifetime::Days(days)),
+            ..self
+        }
+    }
+
+    /// How many minutes the token works, at most as long as the application allows, such as an hour for the access
+    /// token an authorization server hands a client.
+    pub fn expires_in_minutes(self, minutes: u32) -> Self {
+        Self {
+            lifetime: Some(Lifetime::Minutes(minutes)),
+            ..self
+        }
+    }
+
+    /// Binds the token to one resource, such as `https://example.com/mcp`, as an authorization server does with the
+    /// resource a client asked for (RFC 8707). Only [`authenticate_for`](crate::authenticate_for) with that resource
+    /// lets it in; the guard and [`authenticate`](crate::authenticate) refuse it, so it opens no other route.
+    ///
+    /// Its issuer keeps its own limits: it doesn't count toward the tokens a holder may have.
+    pub fn for_resource(self, resource: impl Into<String>) -> Self {
+        Self {
+            resource: Some(resource.into()),
             ..self
         }
     }
@@ -115,17 +146,27 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
             invalid!(abilities => ABILITY_NOT_GRANTABLE);
         }
 
-        let days = self.days.unwrap_or(settings.lifetime_days);
-        if days == 0 || days > settings.max_lifetime_days {
-            invalid!(expires_in_days => LIFETIME_OUT_OF_RANGE);
-        }
+        let longest_in_minutes = u32::from(settings.max_lifetime_days) * 24 * 60;
+        let lifetime = match self.lifetime.unwrap_or(Lifetime::Days(settings.lifetime_days)) {
+            Lifetime::Days(days) if days == 0 || days > settings.max_lifetime_days => {
+                invalid!(expires_in_days => LIFETIME_OUT_OF_RANGE);
+            }
+            Lifetime::Days(days) => i64::from(days).days(),
+            Lifetime::Minutes(minutes) if minutes == 0 || minutes > longest_in_minutes => {
+                invalid!(expires_in_minutes => LIFETIME_OUT_OF_RANGE);
+            }
+            Lifetime::Minutes(minutes) => i64::from(minutes).minutes(),
+        };
+        let resource = self.resource;
 
         let holder_type = self.holder.holder_kind();
         let holder_id = stored_holder_id(self.holder)?;
-        let expires_at = laravel::now().checked_add(i64::from(days).days())?.timestamp();
+        let expires_at = laravel::now().checked_add(lifetime)?.timestamp();
         // Two MySQL transactions may deadlock on the gap they both lock; another attempt counts again...
         let (token, secret) = db::transaction_with_attempts(3, async |_| {
-            if working_tokens_locked(holder_type, holder_id).await? >= settings.max_tokens_per_holder {
+            if resource.is_none()
+                && working_tokens_locked(holder_type, holder_id).await? >= settings.max_tokens_per_holder
+            {
                 invalid!(name => TOO_MANY_TOKENS);
             }
 
@@ -138,6 +179,7 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
                 issued_without_checksum: false,
                 abilities: Json(abilities.clone()),
                 expires_at,
+                resource: resource.clone(),
             })
             .await?;
             TokenIssued {
@@ -147,6 +189,7 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
                 name: token.name.clone(),
                 abilities: token.abilities.0.clone(),
                 expires_at: token.expires_at,
+                resource: token.resource.clone(),
             }
             .dispatch()
             .await?;
@@ -171,6 +214,7 @@ async fn working_tokens_locked(kind: &str, id: i64) -> laravel::Result<u64> {
     let working = ApiToken::query()
         .filter(ApiToken::holder_type.eq(kind))
         .filter(ApiToken::holder_id.eq(id))
+        .filter(ApiToken::resource.is_null())
         .filter(ApiToken::expires_at.gt(laravel::now().timestamp()));
 
     match db::default_connection()?.driver() {

@@ -37,6 +37,9 @@ pub struct ApiToken {
     pub abilities: Json<Vec<String>>,
     /// When it stops working. Every token has one.
     pub expires_at: Timestamp,
+    /// The one resource it opens, such as `https://example.com/mcp`, when an authorization server bound it to one
+    /// (RFC 8707); `None` for a token that opens every route of the application its abilities allow.
+    pub resource: Option<String>,
     /// When a client last used it, noted at most once a minute.
     pub last_used_at: Option<Timestamp>,
     /// When it was issued.
@@ -65,6 +68,34 @@ impl ApiToken {
     #[must_use]
     pub fn has_every_ability(&self) -> bool {
         self.abilities.0.iter().any(|held| held == EVERY_ABILITY)
+    }
+
+    /// The working token `plain_text` is, as a client presents it, such as to revoke it (RFC 7009); none when it is
+    /// misshapen, wrong, expired or revoked. Unlike the guard it doesn't ask after the token's holder, count failed
+    /// attempts or note the token as used: limit how often it may be asked where it is.
+    ///
+    /// ```ignore
+    /// if let Some(token) = ApiToken::find_token(&form.token).await? {
+    ///     token.revoke().await?;
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// When the token can't be read.
+    pub async fn find_token(plain_text: &str) -> laravel::Result<Option<Self>> {
+        let settings = laravel::resolve::<crate::settings::Settings>().await?;
+        let Some(presented) = crate::plain::parse(plain_text, settings.without_checksum) else {
+            return Ok(None);
+        };
+        let Some(token) = ApiToken::query().find(presented.id).await? else {
+            return Ok(None);
+        };
+        let works = token.has_secret(presented.secret)
+            && (presented.has_checksum || token.may_come_without_checksum())
+            && !token.is_expired();
+
+        Ok(works.then_some(token))
     }
 
     /// Whether its time ran out.
@@ -102,6 +133,7 @@ impl ApiToken {
                 tokens: vec![RevokedToken {
                     id: token.id,
                     name: token.name.clone(),
+                    resource: token.resource.clone(),
                 }],
             };
             token.delete().await?;

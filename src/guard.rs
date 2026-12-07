@@ -119,7 +119,31 @@ impl Rejection {
 ///
 /// `429` with `Retry-After` after too many failed attempts from the request's address, or while as many of its tokens
 /// as the application allows are looked up at once; or when the token or its holder can't be read.
+///
+/// A token bound to a resource doesn't work here: [`authenticate_for`] lets it in at its resource.
 pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result<Result<Authentication<U>, Rejection>> {
+    authenticate_at(request, None).await
+}
+
+/// As [`authenticate`], for the route that is `resource`, such as `https://example.com/mcp`.
+///
+/// It also lets in the tokens an authorization server bound to that resource (RFC 8707), and no token bound to
+/// another one.
+///
+/// # Errors
+///
+/// As [`authenticate`].
+pub async fn authenticate_for<U: HasApiTokens>(
+    request: &Request,
+    resource: &str,
+) -> laravel::Result<Result<Authentication<U>, Rejection>> {
+    authenticate_at(request, Some(resource)).await
+}
+
+async fn authenticate_at<U: HasApiTokens>(
+    request: &Request,
+    resource: Option<&str>,
+) -> laravel::Result<Result<Authentication<U>, Rejection>> {
     if has_token_in_url(request) {
         return Ok(Err(Rejection::InUrl));
     }
@@ -145,7 +169,7 @@ pub async fn authenticate<U: HasApiTokens>(request: &Request) -> laravel::Result
     rate_limit::check(&failures, failure_limit).await??;
     let place = LookupPlace::take(&format!("api-tokens-lookups:{address}"), settings.max_lookups_at_once).await?;
 
-    let found = working::<U>(presented).await?;
+    let found = working::<U>(presented, resource).await?;
     let Some(mut authentication) = found else {
         place.keep();
         // Every failure counts, also past the limit: guesses that slipped in together make the address wait longer,
@@ -253,13 +277,17 @@ async fn still_given<U: HasApiTokens>(
     Ok(given.iter().map(|ability| ability.name().to_owned()).collect())
 }
 
-async fn working<U: HasApiTokens>(presented: Presented<'_>) -> laravel::Result<Option<Authentication<U>>> {
+async fn working<U: HasApiTokens>(
+    presented: Presented<'_>,
+    resource: Option<&str>,
+) -> laravel::Result<Option<Authentication<U>>> {
     let Some(token) = ApiToken::find_once(presented.id).await? else {
         return Ok(None);
     };
     if !token.has_secret(presented.secret)
         || (!presented.has_checksum && !token.may_come_without_checksum())
         || token.is_expired()
+        || token.resource.as_deref().is_some_and(|bound| Some(bound) != resource)
     {
         return Ok(None);
     }

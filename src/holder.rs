@@ -243,6 +243,7 @@ pub(crate) async fn revoke_where(selected: db::Condition) -> laravel::Result<u64
                 .push(RevokedToken {
                     id: token.id,
                     name: token.name,
+                    resource: token.resource,
                 });
         }
         for ((holder_type, holder_id), tokens) in by_holder {

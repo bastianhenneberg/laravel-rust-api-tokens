@@ -26,6 +26,9 @@ pub const DELETE_POSTS: Ability = Ability::new("posts:delete", "Delete posts");
 
 pub const PASSWORD: &str = "secret";
 
+/// The resource `/api/resource` is, as a client names it to an authorization server.
+pub const RESOURCE: &str = "https://example.com/api/resource";
+
 #[model]
 #[derive(Authenticatable)]
 pub struct User {
@@ -141,6 +144,16 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
         })
         .with_routing(|routing, _| {
             routing.api(|route| {
+                // A route that is a resource of its own, as an MCP endpoint is to an authorization server...
+                route.get(
+                    "/resource",
+                    async |request: Request| match laravel_rust_api_tokens::authenticate_for::<User>(&request, RESOURCE)
+                        .await?
+                    {
+                        Ok(authenticated) => Ok(authenticated.holder.name),
+                        Err(rejection) => Err(rejection.into_error()),
+                    },
+                );
                 route
                     .middleware(Authenticate::via::<ApiTokenGuard<User>>())
                     .group(|route| {

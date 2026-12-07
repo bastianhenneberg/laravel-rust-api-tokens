@@ -259,6 +259,25 @@ Die Grenze von 30 falschen Tokens pro Minute zählt je Adresse, wie `request.ip(
 
 Fähigkeiten sind Konstanten, also nennen Routen, Prüfungen und Code, der Tokens ausstellt, sie über ihren Typ: Eine falsch geschriebene Fähigkeit kompiliert nicht, und `Ability::new` lehnt schon beim Bauen einen Namen ab, der nicht aus 1 bis 64 Kleinbuchstaben, Ziffern und `:`, `.`, `_` oder `-` besteht. Was als Text ankommt, aus dem Formular, von einem JSON-Client oder der Konsole, geht über `abilities_named` und muss deklariert sein. Eine Route, die eine Fähigkeit braucht, die der Provider nicht kennt, scheitert mit 500 und nennt sie im Log (im Debug-Modus auch auf der Fehlerseite), statt die Route still für jedes Token zu sperren. Ein Token bekommt die Fähigkeiten, die sein Inhaber ihm gibt, oder mit `every_ability()` alle (gespeichert als `*`); das darf nur geben, wer jede deklarierte Fähigkeit geben darf. Das Token einer Anfrage hat nur die Fähigkeiten, die sein Inhaber noch geben darf: `token.can`, `RequireAbilities`, `CurrentToken` und `current_token()` sehen diese, `tokens()` und die Seite zeigen, was gegeben wurde. Ein Token mit allen Fähigkeiten behält `*`, solange sein Inhaber jede deklarierte Fähigkeit geben darf, und steht sonst für die, die er noch geben darf. Seine Benutzung wird höchstens einmal pro Minute in `last_used_at` vermerkt; ein Token zu lesen kostet so eine Abfrage für das Token, eine für seinen Inhaber, einen Platz in der Fehlversuch-Grenze im Cache samt Rückgabe und was `grantable` für seine Fähigkeiten fragt.
 
+### Tokens für eine Ressource
+
+Ein Autorisierungsserver wie [laravel-rust-oauth](https://github.com/bastianhenneberg/laravel-rust-oauth) stellt Tokens aus, die nur für eine Ressource gelten, etwa einen MCP-Endpunkt (RFC 8707), und eine Stunde:
+
+```rust,ignore
+let issued = user.create_token("Claude Code").abilities([READ_POSTS])
+    .for_resource("https://example.com/mcp")
+    .expires_in_minutes(60)
+    .await?;
+
+// in der Route, die diese Ressource ist
+match laravel_rust_api_tokens::authenticate_for::<User>(&request, "https://example.com/mcp").await? {
+    Ok(authentication) => { /* authentication.holder, authentication.token */ }
+    Err(rejection) => return Err(rejection.into_error()), // 401 oder 400 mit WWW-Authenticate
+}
+```
+
+Nur `authenticate_for` mit derselben Ressource lässt ein solches Token herein; der Guard und `authenticate` lehnen es ab, so öffnet es keine andere Route. Es zählt nicht zu `max_tokens_per_holder`: Sein Aussteller hat eigene Grenzen. Ein Token ohne Ressource, auch jedes vor 0.3 ausgestellte, gilt wie bisher auf jeder Route, die seine Fähigkeiten erlauben. `resource` an `ApiToken`, `TokenIssued` und `RevokedToken` unterscheidet beide.
+
 ## Umzug
 
 Eine Anwendung, die eigene Tokens ausgestellt hat, `<Präfix>_<Id>_<Geheimnis>` mit einem SHA-256-Hash des Geheimnisses, zieht sie nach `api_tokens` um, setzt dabei `issued_without_checksum` auf true und schaltet `accept_tokens_without_checksum()` ein: Die alten Tokens funktionieren weiter, neue bekommen die Prüfsumme. Nur die markierten Zeilen dürfen ohne Prüfsumme kommen; ein Token, das das Paket ausgestellt hat, wird ohne seine Prüfsumme abgewiesen und zählt als Fehlversuch. Das ist eine Hilfe für den Umzug, kein zweites Format: Eine neue Anwendung lässt es aus. Jedes umgezogene Token braucht einen Ablauf; gib Tokens, die keinen hatten, einen, etwa ein Jahr ab dem Umzug, und sag es ihren Inhabern.

@@ -24,6 +24,8 @@ pub struct TokenIssued {
     pub abilities: Vec<String>,
     /// When it stops working.
     pub expires_at: Timestamp,
+    /// The one resource it opens, such as `https://example.com/mcp`, when it is bound to one.
+    pub resource: Option<String>,
 }
 
 /// Tokens of one holder were revoked: one, or every one at once.
@@ -49,4 +51,7 @@ pub struct RevokedToken {
     pub id: i64,
     /// What its holder called it.
     pub name: String,
+    /// The one resource it opened, for a token issued [`for_resource`](crate::PendingToken::for_resource), such as an
+    /// agent's for an MCP endpoint, which an authorization server replaces every hour.
+    pub resource: Option<String>,
 }

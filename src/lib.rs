@@ -39,7 +39,9 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 pub use ability::{Abilities, Ability};
-pub use guard::{ApiTokenGuard, Authentication, CurrentToken, Rejection, authenticate, current_token};
+pub use guard::{
+    ApiTokenGuard, Authentication, CurrentToken, Rejection, authenticate, authenticate_for, current_token,
+};
 pub use holder::{
     HasApiTokens, TokenUse, USER, revoke_tokens_held_by, revoke_tokens_of, stored_holder_id, token_use_of,
 };

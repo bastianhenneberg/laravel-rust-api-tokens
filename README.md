@@ -259,6 +259,25 @@ The limit of 30 failed tokens a minute counts per address, as `request.ip()` giv
 
 Abilities are constants, so routes, checks and code that issues tokens name them by type: a misspelt ability doesn't compile, and `Ability::new` refuses a name that isn't 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-` while building. What arrives as text, from the form, a JSON client or the console, goes through `abilities_named` and must be declared. A route needing an ability the provider isn't given fails with 500, naming the ability in the log (and, in debug mode, on the error page) instead of locking the route for every token. A token gets the abilities its holder gives it, or every ability with `every_ability()` (stored as `*`), which only a holder who may give every declared ability may give. A request's token has only the abilities its holder may still give: `token.can`, `RequireAbilities`, `CurrentToken` and `current_token()` see those, while `tokens()` and the page show what was given. A token with every ability keeps `*` while its holder may give every declared ability, and stands for those they still may otherwise. Its use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its holder, taking a place in the failed-attempts limit in the cache and giving it back, and what `grantable` asks for its abilities.
 
+### Tokens for one resource
+
+An authorization server, such as [laravel-rust-oauth](https://github.com/bastianhenneberg/laravel-rust-oauth), issues tokens that work for one resource only, such as an MCP endpoint (RFC 8707), and for an hour:
+
+```rust,ignore
+let issued = user.create_token("Claude Code").abilities([READ_POSTS])
+    .for_resource("https://example.com/mcp")
+    .expires_in_minutes(60)
+    .await?;
+
+// in the route that is that resource
+match laravel_rust_api_tokens::authenticate_for::<User>(&request, "https://example.com/mcp").await? {
+    Ok(authentication) => { /* authentication.holder, authentication.token */ }
+    Err(rejection) => return Err(rejection.into_error()), // 401 or 400 with WWW-Authenticate
+}
+```
+
+Only `authenticate_for` with the same resource lets such a token in; the guard and `authenticate` refuse it, so it opens no other route. It doesn't count toward `max_tokens_per_holder`: its issuer keeps limits of its own. A token without a resource, every token issued before 0.3 included, works as it always did, on every route its abilities allow. `resource` on `ApiToken`, `TokenIssued` and `RevokedToken` tells the two apart.
+
 ## Moving over
 
 An application that issued tokens of its own, `<prefix>_<id>_<secret>` with a SHA-256 hash of the secret, moves them into `api_tokens` with `issued_without_checksum` set to true, and switches on `accept_tokens_without_checksum()`: their tokens keep working, and new ones get the checksum. Only the marked rows may come without a checksum; a token the package issued, cut short of its checksum, is refused and counts as a failed token. This is a help for moving over, not a second format: a new application leaves it off. Every moved token needs an expiry; give tokens that had none one, such as a year from the move, and tell their holders.

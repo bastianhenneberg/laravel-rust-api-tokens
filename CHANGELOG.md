@@ -4,6 +4,39 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.0 – Unreleased
+
+A token can be bound to one resource, as an OAuth authorization server issues them for an MCP endpoint, and can live
+minutes instead of days.
+
+### Upgrading
+
+1. Raise the dependency to `0.3` and run `laravel migrate`: the migration adds the nullable column `resource` to
+   `api_tokens`. Until it ran, every query of the tokens fails, which is why this is a minor release and not a patch.
+2. Nothing else changes for the tokens you have. `resource` is `NULL` for every token issued before and for every token
+   issued without `for_resource`, and such a token opens every route its abilities allow, as before: the guard,
+   `authenticate` and `authenticate_for` let it in.
+3. Code that builds an `ApiToken` or `RevokedToken` by its fields, rather than through the package, names the new field
+   `resource`.
+
+### Added
+
+- `PendingToken::for_resource(resource)`: binds the token to one resource (RFC 8707). Only
+  `authenticate_for(request, resource)` with that resource lets it in; the guard and `authenticate` refuse it, so it
+  opens no other route. Its issuer keeps its own limits: it doesn't count toward `max_tokens_per_holder`.
+- `PendingToken::expires_in_minutes(minutes)`, for short-lived tokens such as an hour, at most as long as
+  `max_lifetime_days` allows; outside it fails with `LIFETIME_OUT_OF_RANGE` under `expires_in_minutes`.
+- `authenticate_for(request, resource)`: `authenticate` for the route that is `resource`.
+- `ApiToken::find_token(plain_text)`: the working token a client presents, such as to revoke it (RFC 7009), without
+  counting failures or noting it as used.
+- The field `resource` on `ApiToken`, and on the events `TokenIssued` and `RevokedToken`, so a listener can tell an
+  authorization server's tokens, which it replaces every hour, from those people issue.
+
+### Semver
+
+A minor release: a migration that must run, and a new public field on `ApiToken`, which isn't `#[non_exhaustive]`.
+Every function and its signature stay.
+
 ## 0.2.3 – 2026-12-06
 
 Issuing and revoking tokens is told as events, for an audit log or anything else that needs to know.
