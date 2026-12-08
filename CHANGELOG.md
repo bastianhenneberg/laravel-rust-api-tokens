@@ -42,14 +42,14 @@ application didn't think of it: both answers are now the application's own, and 
 
 4. Call `menu().await?` where you called `menu()`.
 5. Take your scheduled task for `api-tokens:prune-expired` out: the package schedules it. Set
-   `.prune_expired_after_hours(...)` and `.prune_daily_at("HH:MM")` on the provider where 24 hours and 03:17 UTC
-   don't suit you.
+   `.keep_expired_for(...)`, such as `3.days()`, and `.prune_daily_at("HH:MM")` on the provider where 24 hours and
+   03:17 UTC don't suit you.
 6. Mind the switch: switched off, **no token signs anyone in any more**, MCP's and OAuth's included.
 
 ### Added
 
-- The provider schedules `api-tokens:prune-expired` daily on one runner, with `prune_expired_after_hours` and
-  `prune_daily_at` to set.
+- The provider schedules `api-tokens:prune-expired` daily on one runner, with `keep_expired_for` and
+  `prune_daily_at` to set. Without `--hours`, the command keeps tokens as long as the provider says.
 
 ### Changed
 

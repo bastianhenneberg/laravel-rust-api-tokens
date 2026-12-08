@@ -111,12 +111,12 @@ async fn scheduled_pruning(app: &Application) -> laravel::Result<Option<serde_js
     Ok(tasks.into_iter().find(|task| {
         task["command"]
             .as_str()
-            .is_some_and(|command| command.contains(" api-tokens:prune-expired "))
+            .is_some_and(|command| command.ends_with(" api-tokens:prune-expired"))
     }))
 }
 
 fn pruning_later() -> Application {
-    common::configure(common::provider().prune_expired_after_hours(48).prune_daily_at("05:05")).create()
+    common::configure(common::provider().keep_expired_for(2.days()).prune_daily_at("05:05")).create()
 }
 
 #[laravel::test(app = common::create)]
@@ -124,26 +124,48 @@ async fn the_package_prunes_expired_tokens_every_day_on_one_runner(app: Applicat
     let pruning = scheduled_pruning(&app).await?.unwrap();
 
     assert_eq!(pruning["expression"], "17 3 * * *");
-    let command = pruning["command"].as_str().unwrap();
-    assert!(
-        command.ends_with(" api-tokens:prune-expired '--hours' '24'"),
-        "{command}"
-    );
     assert_eq!(pruning["on_one_server"], true);
 
     Ok(())
 }
 
 #[laravel::test(app = pruning_later)]
-async fn the_pruning_keeps_the_time_and_the_hours_the_application_set(app: Application) -> laravel::Result<()> {
+async fn the_pruning_keeps_the_time_and_the_age_the_application_set(app: Application) -> laravel::Result<()> {
     let pruning = scheduled_pruning(&app).await?.unwrap();
-
     assert_eq!(pruning["expression"], "5 5 * * *");
-    let command = pruning["command"].as_str().unwrap();
-    assert!(
-        command.ends_with(" api-tokens:prune-expired '--hours' '48'"),
-        "{command}"
-    );
+
+    let ada = User::named("Ada").await?;
+    ada.create_token("short").expires_in_days(1).await?;
+    ada.create_token("long").expires_in_days(30).await?;
+
+    app.travel(2.days().hours(12));
+    app.command("api-tokens:prune-expired")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("0 expired tokens deleted.");
+    app.command("api-tokens:prune-expired --hours 24")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("1 expired tokens deleted.");
+    assert_eq!(ada.tokens().await?[0].name, "long");
+
+    Ok(())
+}
+
+#[laravel::test(app = pruning_later)]
+async fn the_pruning_deletes_tokens_expired_longer_than_the_application_keeps_them(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    ada.create_token("short").expires_in_days(1).await?;
+    ada.create_token("long").expires_in_days(30).await?;
+
+    app.travel(3.days().hours(1));
+    app.command("api-tokens:prune-expired")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("1 expired tokens deleted.");
+    assert_eq!(ada.tokens().await?[0].name, "long");
 
     Ok(())
 }

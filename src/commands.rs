@@ -1,9 +1,12 @@
 //! Console commands, so tokens can be looked after without any page: for a service account, in a deployment script,
 //! or by the operator when a token has to go at once. They act as the operator, who may give any ability.
 
+use std::time::Duration;
+
 use laravel::console::{Console, command};
 
 use crate::acting::{Acting, Holders};
+use crate::settings::Settings;
 use crate::{ApiToken, HasApiTokens, USER};
 
 /// The holder of `kind` with key `id`, when there is one.
@@ -116,12 +119,17 @@ pub async fn revoke_all(
 /// Delete the tokens that expired some time ago. Scheduled daily by the package.
 #[command("api-tokens:prune-expired")]
 pub async fn prune_expired(
-    /// How many hours after expiring a token is kept, so its holder can still see that it expired.
-    #[arg(long, default_value_t = 24)]
-    hours: u32,
+    /// How many hours after expiring a token is kept, so its holder can still see that it expired; as long as the
+    /// provider keeps them unless given.
+    #[arg(long)]
+    hours: Option<u32>,
     console: &mut Console,
 ) -> laravel::Result<()> {
-    let pruned = crate::prune_expired(hours).await?;
+    let keep_for = match hours {
+        Some(hours) => Duration::from_hours(u64::from(hours)),
+        None => laravel::resolve::<Settings>().await?.keep_expired_for,
+    };
+    let pruned = crate::delete_expired_for_longer_than(keep_for).await?;
 
     console.success(format!("{pruned} expired tokens deleted."));
 

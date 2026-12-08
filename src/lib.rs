@@ -38,6 +38,8 @@ pub mod tokens;
 #[cfg(feature = "ui")]
 mod ui;
 
+use std::time::Duration;
+
 use laravel::auth::{Authenticatable, Authenticate};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
@@ -147,11 +149,12 @@ impl ApiTokensServiceProvider {
         self
     }
 
-    /// How many hours after expiring a token is deleted: 24 unless set, so its holder can still see that it expired.
-    /// The package deletes them every day with `api-tokens:prune-expired`, which it schedules on one runner.
+    /// Keep expired tokens for `age` after they expired; 24 hours unless set, so their holder can still see that
+    /// they expired. The package deletes older ones every day with `api-tokens:prune-expired`, which it schedules on
+    /// one runner.
     #[must_use]
-    pub fn prune_expired_after_hours(mut self, hours: u32) -> Self {
-        self.settings.prune_expired_after_hours = hours;
+    pub fn keep_expired_for(mut self, age: impl Into<laravel::time::ExactDuration>) -> Self {
+        self.settings.keep_expired_for = *age.into();
         self
     }
 
@@ -182,10 +185,7 @@ impl ServiceProvider for ApiTokensServiceProvider {
         app.instance(self.holders);
         (self.register_guard)(app);
         app.schedule()
-            .command(format!(
-                "api-tokens:prune-expired --hours {}",
-                self.settings.prune_expired_after_hours
-            ))
+            .command("api-tokens:prune-expired")
             .daily_at(&self.settings.prune_at)
             .on_one_runner();
     }
@@ -224,7 +224,11 @@ pub fn routes(route: &mut Router) {
 ///
 /// When the tokens can't be deleted.
 pub async fn prune_expired(hours: u32) -> laravel::Result<u64> {
-    let before = laravel::now().checked_sub(i64::from(hours).hours())?.timestamp();
+    delete_expired_for_longer_than(Duration::from_hours(u64::from(hours))).await
+}
+
+pub(crate) async fn delete_expired_for_longer_than(age: Duration) -> laravel::Result<u64> {
+    let before = laravel::now().timestamp().checked_sub(age)?;
 
     ApiToken::query().filter(ApiToken::expires_at.lt(before)).delete().await
 }
