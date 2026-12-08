@@ -157,11 +157,6 @@ async fn authenticate_at<U: HasApiTokens>(
     let Some(plain) = request.bearer_token() else {
         return Ok(Err(Rejection::Missing));
     };
-    // Switched off, no token signs anyone in: the check still runs and turns every token away, unread and unmarked...
-    if !feature::active(crate::management).await? {
-        return Ok(Err(Rejection::Invalid));
-    }
-
     // A token whose shape or checksum is wrong fails without asking anyone, so it costs no lookup and doesn't count
     // against the address: a client sending a broken token doesn't lock out the others behind the same proxy...
     let settings = laravel::resolve::<Settings>().await?;
@@ -188,6 +183,12 @@ async fn authenticate_at<U: HasApiTokens>(
         return Ok(Err(Rejection::Invalid));
     };
     place.give_back().await;
+    // Switched off, no token signs anyone in: the check still runs and turns even a working token away, unmarked. Read
+    // only once the token works, so that a guess stores no switch, and after its holder, whom the application may have
+    // read every switch with already...
+    if !feature::active(crate::management).await? {
+        return Ok(Err(Rejection::Invalid));
+    }
 
     authentication.token.mark_used().await?;
     authentication.token.abilities = Json(still_given(&authentication, &settings).await?);

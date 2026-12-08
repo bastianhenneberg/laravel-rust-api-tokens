@@ -54,9 +54,11 @@ application didn't think of it: both answers are now the application's own, and 
 ### Changed
 
 - **Switched off, no token works.** Until 0.3 the switch only hid the token pages and every token kept signing in.
-  Now `ApiTokenGuard` and `authenticate` turn every token away with `401` while `api_tokens` is off, before looking
-  it up: the check runs and refuses, it is never skipped. The tokens stay, with their expiry, and work again once it
-  is on. `menu()` lists nothing then.
+  Now `ApiTokenGuard` and `authenticate` turn every token away with `401` while `api_tokens` is off: the check runs
+  and refuses, it is never skipped. The switch is read once a token works and its holder is found, before the token
+  is marked used, so a guess stores no switch and an application that reads its switches together in
+  `find_token_holder` pays no query for it. The tokens stay, with their expiry, and work again once it is on.
+  `menu()` lists nothing then.
 - `menu()` is async and returns a `Result`, as it reads the switch.
 
 - `HasApiTokens::may_use_tokens` and `HasApiTokens::may_grant` have no default any more. They were yes, so a holder
