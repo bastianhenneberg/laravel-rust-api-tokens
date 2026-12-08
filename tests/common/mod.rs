@@ -1,4 +1,4 @@
-// A test application with users, the guard on `/api`, and the package's routes under
+// A test application with users, the guard on `/api`, a login page, and the package's routes under
 // `/settings`. Its helpers may `expect`: a failed setup should fail the test loudly...
 #![cfg(test)]
 
@@ -129,6 +129,7 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
         .with_migrations(migrations())
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
+            auth.discover(env!("CARGO_CRATE_NAME"));
         })
         .with_providers(move |providers| {
             providers.add(provider);
@@ -178,6 +179,7 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
                     });
             });
             routing.web(|route| {
+                route.get("/login", login);
                 route.prefix("/settings").group(laravel_rust_api_tokens::routes);
                 route.put("/password", async |auth: Auth<User>, input: Valid<NewPassword>| {
                     auth.update_password(&input.password).await?;
@@ -201,6 +203,12 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
             ("CACHE_STORE", "database"),
         ])
         .refresh_database()
+}
+
+/// Where `Authenticate` sends a guest's browser.
+#[laravel::auth::page(login)]
+async fn login() -> &'static str {
+    "login"
 }
 
 pub fn create() -> Application {

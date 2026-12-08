@@ -38,7 +38,7 @@ pub mod tokens;
 #[cfg(feature = "ui")]
 mod ui;
 
-use laravel::auth::Authenticatable;
+use laravel::auth::{Authenticatable, Authenticate};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 use laravel::http::middleware::Throttle;
@@ -172,23 +172,27 @@ impl ServiceProvider for ApiTokensServiceProvider {
     }
 }
 
-/// The routes with which the signed-in user looks after their own tokens, under `/api-tokens`, answering while
-/// [`management`] is on. Mount them where the application's signed-in users are:
+/// The routes with which the signed-in user looks after their own tokens, under `/api-tokens`.
+///
+/// They answer while [`management`] is on, and bring the framework's `Authenticate` with them: a guest is sent to the
+/// login page and comes back afterwards. Mount them under the prefix of the application's own settings:
 ///
 /// ```ignore
-/// route.prefix("/settings").middleware(Authenticate).group(laravel_rust_api_tokens::routes);
+/// route.prefix("/settings").group(laravel_rust_api_tokens::routes);
 /// ```
 ///
 /// Issuing a token asks for the user's password and is limited to 6 attempts a minute.
 pub fn routes(route: &mut Router) {
-    route.middleware(switch::while_switched_on()).group(|route| {
-        route.get("/api-tokens", tokens::index);
-        route
-            .post("/api-tokens", tokens::store)
-            .middleware(Throttle::per_minute(6).bucket("api-tokens"));
-        route.delete("/api-tokens", tokens::destroy_all);
-        route.delete("/api-tokens/{api_token}", tokens::destroy);
-    });
+    route
+        .middleware((switch::while_switched_on(), Authenticate))
+        .group(|route| {
+            route.get("/api-tokens", tokens::index);
+            route
+                .post("/api-tokens", tokens::store)
+                .middleware(Throttle::per_minute(6).bucket("api-tokens"));
+            route.delete("/api-tokens", tokens::destroy_all);
+            route.delete("/api-tokens/{api_token}", tokens::destroy);
+        });
 }
 
 /// Deletes the tokens that expired more than `hours` ago, as `api-tokens:prune-expired` does. Returns how many.

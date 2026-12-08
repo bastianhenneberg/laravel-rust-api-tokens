@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use common::{User, token_for};
 use laravel::db;
 use laravel::testing::prelude::*;
-use laravel_rust_api_tokens::{HasApiTokens, revoke_tokens_of, token_use_of};
+use laravel_rust_api_tokens::{Ability, HasApiTokens, revoke_tokens_of, token_use_of};
 use robot::Robot;
 
 /// One type for two kinds of holder, as an application's enum of users and service accounts is.
@@ -38,6 +38,20 @@ impl HasApiTokens for Someone {
         match self {
             Someone::User(user) => user.id,
             Someone::Robot(robot) => robot.0.cast_signed(),
+        }
+    }
+
+    async fn may_use_tokens(&self) -> laravel::Result<bool> {
+        match self {
+            Someone::User(user) => user.may_use_tokens().await,
+            Someone::Robot(robot) => robot.may_use_tokens().await,
+        }
+    }
+
+    async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
+        match self {
+            Someone::User(user) => user.may_grant(ability).await,
+            Someone::Robot(robot) => robot.may_grant(ability).await,
         }
     }
 }

@@ -1,7 +1,6 @@
 //! Whoever holds tokens: the application's users, and perhaps service accounts.
 
 use std::collections::{BTreeMap, HashMap};
-use std::future::ready;
 
 use laravel::db::{self, col};
 use laravel::time::Timestamp;
@@ -30,6 +29,65 @@ pub const USER: &str = "user";
 ///     fn token_holder_id(&self) -> u64 {
 ///         self.id
 ///     }
+///
+///     async fn may_use_tokens(&self) -> laravel::Result<bool> {
+///         Ok(self.is_active)
+///     }
+///
+///     async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
+///         self.has_permission(ability.name()).await
+///     }
+/// }
+/// ```
+///
+/// Whether the tokens work and what they may do are always the application's answers: a holder without
+/// [`may_use_tokens`](HasApiTokens::may_use_tokens) and [`may_grant`](HasApiTokens::may_grant) doesn't compile.
+///
+/// ```
+/// use laravel_rust_api_tokens::{Ability, HasApiTokens};
+///
+/// struct Robot;
+///
+/// impl HasApiTokens for Robot {
+///     type Key = i64;
+///
+///     async fn find_token_holder(_kind: &str, _id: i64) -> laravel::Result<Option<Self>> {
+///         Ok(None)
+///     }
+///
+///     fn token_holder_id(&self) -> i64 {
+///         1
+///     }
+///
+///     async fn may_use_tokens(&self) -> laravel::Result<bool> {
+///         Ok(true)
+///     }
+///
+///     async fn may_grant(&self, _ability: &Ability) -> laravel::Result<bool> {
+///         Ok(false)
+///     }
+/// }
+/// ```
+///
+/// ```compile_fail,E0046
+/// use laravel_rust_api_tokens::HasApiTokens;
+///
+/// struct Robot;
+///
+/// impl HasApiTokens for Robot {
+///     type Key = i64;
+///
+///     async fn find_token_holder(_kind: &str, _id: i64) -> laravel::Result<Option<Self>> {
+///         Ok(None)
+///     }
+///
+///     fn token_holder_id(&self) -> i64 {
+///         1
+///     }
+///
+///     async fn may_use_tokens(&self) -> laravel::Result<bool> {
+///         Ok(true)
+///     }
 /// }
 /// ```
 ///
@@ -55,19 +113,18 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     fn token_holder_id(&self) -> Self::Key;
 
     /// Whether the holder's tokens work right now, such as while the account is active. Asked on every request, so
-    /// they stop working the moment it no longer holds. Yes unless the application says otherwise.
-    fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
-        ready(Ok(true))
-    }
+    /// they stop working the moment it no longer holds. The application always answers it: there is no default, so
+    /// a deactivated account's tokens can't go on working because nobody thought of it.
+    fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send;
 
-    /// Whether the holder may give a token `ability`, such as when they hold the permission it stands for. Yes
-    /// unless the application says otherwise. Asked when a token is issued and on every request it makes, once for
-    /// each of its abilities: a token keeps only those its holder may still give, so a token never does more than
-    /// its holder may now. Keep it cheap, and don't remember it across requests, or a right taken away lives on.
-    fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
-        let _ = ability;
-        ready(Ok(true))
-    }
+    /// Whether the holder may give a token `ability`, such as when they hold the permission it stands for. Asked when
+    /// a token is issued and on every request it makes, once for each of its abilities: a token keeps only those its
+    /// holder may still give, so a token never does more than its holder may now. Keep it cheap, and don't remember
+    /// it across requests, or a right taken away lives on.
+    ///
+    /// The application always answers it: there is no default, so no holder can give `*` because nobody thought of
+    /// it. An application without a reason to hold anything back answers yes, and says so in its own code.
+    fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send;
 
     /// Which of `abilities` the holder may give a token, in their order. Asks [`may_grant`](Self::may_grant) for
     /// each, unless the application answers them together, such as from the holder's permissions loaded once. Asked

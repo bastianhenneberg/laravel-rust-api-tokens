@@ -106,7 +106,7 @@ laravel::feature::table!();
 Implement `HasApiTokens` for your user model:
 
 ```rust,ignore
-use laravel_rust_api_tokens::{HasApiTokens, USER};
+use laravel_rust_api_tokens::{Ability, HasApiTokens, USER};
 
 impl HasApiTokens for User {
     type Key = u64;
@@ -121,18 +121,26 @@ impl HasApiTokens for User {
     fn token_holder_id(&self) -> u64 {
         self.id
     }
+
+    async fn may_use_tokens(&self) -> laravel::Result<bool> {
+        Ok(self.is_active)
+    }
+
+    async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
+        self.has_permission(ability.name()).await
+    }
 }
 ```
 
 `Key` is the type of the user's id: `u64` in an application from `laravel new --rust`, `i64` where your models use it. Tokens keep it as a signed 64-bit `holder_id`, so an id beyond `i64::MAX` can't hold a token.
 
-Two more answers are yours, both yes unless you say otherwise: `may_use_tokens`, asked on every request, so a deactivated account's tokens stop at once; and `may_grant`, whether the user may give a token an ability, such as when they hold the permission it stands for. It is asked when a token is issued and again on every request the token makes, once for each of its abilities: a token keeps only the abilities its holder may still give, so taking a permission away takes it from the user's tokens at once. Keep it cheap, such as a lookup the request has already made; don't cache it across requests, or a right taken away lives on until the cache forgets it. When the answers come from one place, such as the user's permissions, answer them together in `grantable`, which gets the abilities in question at once and otherwise asks `may_grant` for each. A token always acts as its holder, with the holder's own rights.
+Two answers are always yours, and a `User` without them doesn't compile: `may_use_tokens`, asked on every request, so a deactivated account's tokens stop at once; and `may_grant`, whether the user may give a token an ability, such as when they hold the permission it stands for. It is asked when a token is issued and again on every request the token makes, once for each of its abilities: a token keeps only the abilities its holder may still give, so taking a permission away takes it from the user's tokens at once. Keep it cheap, such as a lookup the request has already made; don't cache it across requests, or a right taken away lives on until the cache forgets it. When the answers come from one place, such as the user's permissions, answer them together in `grantable`, which gets the abilities in question at once and otherwise asks `may_grant` for each. A token always acts as its holder, with the holder's own rights.
 
 Another kind of holder, such as a service account, returns a `holder_kind` of its own; its routes take its tokens through `ApiTokenGuard<ServiceAccount>`.
 
 ## 5. What only your application knows
 
-Which routes take tokens, and when tokens end. Put the guard in front of your API, and the package's routes where your signed-in users are:
+Which routes take tokens, and when tokens end. Put the guard in front of your API, and the package's routes under the prefix of your settings. They bring `Authenticate` with them, so a guest is sent to your login page:
 
 ```rust,ignore
 use laravel::auth::Authenticate;
@@ -146,7 +154,7 @@ routing.api(|route| {
 });
 
 routing.web(|route| {
-    route.prefix("/settings").middleware(Authenticate).group(laravel_rust_api_tokens::routes);
+    route.prefix("/settings").group(laravel_rust_api_tokens::routes);
 });
 ```
 

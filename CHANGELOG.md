@@ -4,6 +4,50 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 – 2026-12-08
+
+A holder can no longer give a token every ability, or keep tokens working after its account is closed, because the
+application didn't think of it: both answers are now the application's own, and the compiler asks for them.
+
+### Upgrading
+
+1. Raise the dependency to `0.4`.
+2. Write `may_use_tokens` and `may_grant` in every `impl HasApiTokens`. Until 0.3 both answered yes when left out;
+   now a holder without them doesn't compile (`E0046`). Answer what your application already knows:
+
+   ```rust,ignore
+   impl HasApiTokens for User {
+       // ...
+
+       async fn may_use_tokens(&self) -> laravel::Result<bool> {
+           Ok(self.is_active)
+       }
+
+       async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
+           self.has_permission(ability.name()).await
+       }
+   }
+   ```
+
+   To keep the old behaviour for a holder that may really do everything, answer `Ok(true)` in both, and it says so in
+   your code.
+3. `routes()` brings the framework's `Authenticate` with it. Take it out of the group you mount them in:
+
+   ```rust,ignore
+   // before
+   route.prefix("/settings").middleware(Authenticate).group(laravel_rust_api_tokens::routes);
+   // now
+   route.prefix("/settings").group(laravel_rust_api_tokens::routes);
+   ```
+
+### Changed
+
+- `HasApiTokens::may_use_tokens` and `HasApiTokens::may_grant` have no default any more. They were yes, so a holder
+  that left them out could give a token `*` and kept working tokens after being deactivated.
+- `routes()` lets only signed-in users through: a guest's browser is sent to the login page and comes back after
+  signing in, a client that asks for JSON gets `401` as before. Mounted without `Authenticate`, they used to answer
+  every guest `401`.
+
 ## 0.3.1 – 2026-12-07
 
 ### Added

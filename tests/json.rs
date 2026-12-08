@@ -1,5 +1,5 @@
 //! The routes with which a signed-in user looks after their tokens, as a client that asks for JSON uses them, with
-//! or without the `ui` feature, and the `management` switch in front of them.
+//! or without the `ui` feature, the `management` switch in front of them, and a guest's browser.
 
 mod common;
 
@@ -35,6 +35,13 @@ async fn a_guest_gets_no_tokens_and_makes_none(app: Application) -> laravel::Res
         .assert_unauthorized();
     app.assert_model_exists(&token).await;
     assert_eq!(ApiToken::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_guests_browser_is_sent_to_the_login_page(app: Application) -> laravel::Result<()> {
+    app.get("/settings/api-tokens").await.assert_redirect_to("/login");
 
     Ok(())
 }

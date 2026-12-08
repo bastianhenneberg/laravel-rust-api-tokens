@@ -62,6 +62,11 @@ impl HasApiTokens for Acting {
         self.id
     }
 
+    // No token is ever its holder's: `find_token_holder` finds none, so no guard asks this.
+    fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        ready(Ok(false))
+    }
+
     fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
         ready(Ok(self.may_give(ability.name())))
     }

@@ -106,7 +106,7 @@ laravel::feature::table!();
 Implementiere `HasApiTokens` für dein Benutzer-Model:
 
 ```rust,ignore
-use laravel_rust_api_tokens::{HasApiTokens, USER};
+use laravel_rust_api_tokens::{Ability, HasApiTokens, USER};
 
 impl HasApiTokens for User {
     type Key = u64;
@@ -121,18 +121,26 @@ impl HasApiTokens for User {
     fn token_holder_id(&self) -> u64 {
         self.id
     }
+
+    async fn may_use_tokens(&self) -> laravel::Result<bool> {
+        Ok(self.is_active)
+    }
+
+    async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
+        self.has_permission(ability.name()).await
+    }
 }
 ```
 
 `Key` ist der Typ der Benutzer-Id: `u64` in einer Anwendung aus `laravel new --rust`, `i64`, wo deine Models ihn nutzen. Tokens speichern ihn als vorzeichenbehaftete 64-Bit-Zahl `holder_id`, darum kann eine Id über `i64::MAX` kein Token haben.
 
-Zwei weitere Antworten gibst du, beide ja, solange du nichts anderes sagst: `may_use_tokens`, bei jeder Anfrage gefragt, damit die Tokens eines gesperrten Kontos sofort aufhören; und `may_grant`, ob der Benutzer einem Token eine Fähigkeit geben darf, etwa wenn er die Berechtigung hat, für die sie steht. Es wird beim Ausstellen gefragt und wieder bei jeder Anfrage des Tokens, einmal je Fähigkeit: Ein Token behält nur die Fähigkeiten, die sein Inhaber noch geben darf, nimmst du ihm also eine Berechtigung, verlieren seine Tokens sie sofort. Halte die Antwort billig, etwa mit einem Wert, den die Anfrage schon geladen hat; cache sie nicht über Anfragen hinweg, sonst lebt ein entzogenes Recht weiter, bis der Cache es vergisst. Kommen die Antworten aus einer Quelle, etwa den Berechtigungen des Benutzers, beantworte sie zusammen in `grantable`: Es bekommt die fraglichen Fähigkeiten auf einmal und fragt sonst `may_grant` für jede. Ein Token handelt immer als sein Inhaber, mit dessen eigenen Rechten.
+Zwei Antworten gibst immer du, ohne sie kompiliert ein `User` nicht: `may_use_tokens`, bei jeder Anfrage gefragt, damit die Tokens eines gesperrten Kontos sofort aufhören; und `may_grant`, ob der Benutzer einem Token eine Fähigkeit geben darf, etwa wenn er die Berechtigung hat, für die sie steht. Es wird beim Ausstellen gefragt und wieder bei jeder Anfrage des Tokens, einmal je Fähigkeit: Ein Token behält nur die Fähigkeiten, die sein Inhaber noch geben darf, nimmst du ihm also eine Berechtigung, verlieren seine Tokens sie sofort. Halte die Antwort billig, etwa mit einem Wert, den die Anfrage schon geladen hat; cache sie nicht über Anfragen hinweg, sonst lebt ein entzogenes Recht weiter, bis der Cache es vergisst. Kommen die Antworten aus einer Quelle, etwa den Berechtigungen des Benutzers, beantworte sie zusammen in `grantable`: Es bekommt die fraglichen Fähigkeiten auf einmal und fragt sonst `may_grant` für jede. Ein Token handelt immer als sein Inhaber, mit dessen eigenen Rechten.
 
 Eine andere Art Inhaber, etwa ein Dienstkonto, gibt ein eigenes `holder_kind` zurück; seine Routen nehmen seine Tokens über `ApiTokenGuard<ServiceAccount>` an.
 
 ## 5. Was nur deine Anwendung weiß
 
-Welche Routen Tokens annehmen und wann Tokens enden. Setze den Guard vor deine API und die Routen des Pakets dorthin, wo deine angemeldeten Benutzer sind:
+Welche Routen Tokens annehmen und wann Tokens enden. Setze den Guard vor deine API und die Routen des Pakets unter das Präfix deiner Einstellungen. Sie bringen `Authenticate` mit, ein Gast landet also auf deiner Login-Seite:
 
 ```rust,ignore
 use laravel::auth::Authenticate;
@@ -146,7 +154,7 @@ routing.api(|route| {
 });
 
 routing.web(|route| {
-    route.prefix("/settings").middleware(Authenticate).group(laravel_rust_api_tokens::routes);
+    route.prefix("/settings").group(laravel_rust_api_tokens::routes);
 });
 ```
 

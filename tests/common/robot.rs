@@ -1,6 +1,6 @@
 // A second kind of holder, for the test files that need one.
 
-use laravel_rust_api_tokens::HasApiTokens;
+use laravel_rust_api_tokens::{Ability, HasApiTokens};
 
 /// A second kind of holder, which shares the `users` table's ids but none of its rows, and keys them as `u64`, as
 /// an application from `laravel new --rust` does.
@@ -27,5 +27,14 @@ impl HasApiTokens for Robot {
 
     fn token_holder_id(&self) -> u64 {
         self.0
+    }
+
+    fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(true))
+    }
+
+    // A robot holds no rights a token could outlive, so it may give every ability.
+    fn may_grant(&self, _ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(true))
     }
 }
