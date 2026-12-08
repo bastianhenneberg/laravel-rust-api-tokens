@@ -91,6 +91,28 @@ pub const USER: &str = "user";
 /// }
 /// ```
 ///
+/// ```compile_fail,E0046
+/// use laravel_rust_api_tokens::{Ability, HasApiTokens};
+///
+/// struct Robot;
+///
+/// impl HasApiTokens for Robot {
+///     type Key = i64;
+///
+///     async fn find_token_holder(_kind: &str, _id: i64) -> laravel::Result<Option<Self>> {
+///         Ok(None)
+///     }
+///
+///     fn token_holder_id(&self) -> i64 {
+///         1
+///     }
+///
+///     async fn may_grant(&self, _ability: &Ability) -> laravel::Result<bool> {
+///         Ok(false)
+///     }
+/// }
+/// ```
+///
 /// Tokens keep their holder's kind and key, not a foreign key, so nothing deletes them along with a holder: where a
 /// holder is deleted, call [`forget_token_holder`](HasApiTokens::forget_token_holder) in the same transaction. It
 /// revokes the tokens and tells the packages built on them, such as OAuth, to remove what they keep for the holder.

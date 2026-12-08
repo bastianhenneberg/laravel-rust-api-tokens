@@ -111,8 +111,9 @@ impl Rejection {
 
 /// The token a request carries in `Authorization: Bearer` and its holder, when it works; the reason otherwise.
 ///
-/// While the package is [switched off](crate::management), no token works: every one gets
-/// [`Rejection::Invalid`], before it is looked up.
+/// While the package is [switched off](crate::management), no token works: even a working one gets
+/// [`Rejection::Invalid`] and isn't marked as used. The switch is read only once the token and its holder are found, so
+/// a guess stores no switch.
 ///
 /// The guard asks this; call it yourself where a route answers a missing token its own way, such as MCP's
 /// `resource_metadata`. A working token is noted as used and as the request's token, for [`CurrentToken`]. It keeps
@@ -157,6 +158,7 @@ async fn authenticate_at<U: HasApiTokens>(
     let Some(plain) = request.bearer_token() else {
         return Ok(Err(Rejection::Missing));
     };
+
     // A token whose shape or checksum is wrong fails without asking anyone, so it costs no lookup and doesn't count
     // against the address: a client sending a broken token doesn't lock out the others behind the same proxy...
     let settings = laravel::resolve::<Settings>().await?;
