@@ -175,7 +175,7 @@ use laravel_rust_api_tokens::HasApiTokens;
 })
 ```
 
-This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so where a holder is deleted, call `user.forget_token_holder()` in the same transaction: it revokes the tokens and dispatches `TokenHolderDeleted`, so packages built on them, such as OAuth, remove what they keep for the holder. Schedule `api-tokens:prune-expired` daily to clear out tokens that expired. `api-tokens:list` and `api-tokens:revoke-all` know only holders that exist; revoke a deleted holder's token sooner with `api-tokens:revoke <id>`.
+This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so where a holder is deleted, call `user.forget_token_holder()` in the same transaction: it revokes the tokens and dispatches `TokenHolderDeleted`, so packages built on them, such as OAuth, remove what they keep for the holder. The package deletes tokens 24 hours after they expired, every day at 03:17 UTC with `api-tokens:prune-expired`, which it schedules itself on one runner; set `.prune_expired_after_hours(72)` and `.prune_daily_at("02:30")` on the provider for others. `api-tokens:list` and `api-tokens:revoke-all` know only holders that exist; revoke a deleted holder's token sooner with `api-tokens:revoke <id>`.
 
 For many holders at once there are two functions, each with one query however many holders and kinds. Each holder's kind comes from its `holder_kind()`, never from a string, so the tokens of another kind with the same key stay untouched:
 
@@ -197,13 +197,13 @@ Whether a token may do everything, also what the application declares later, is 
 
 ## 6. Switch it on
 
-The package's routes answer while the feature flag `api_tokens` is on, which it is by default. Switch it off, and they answer 404 while every token keeps working:
+API tokens work while the feature flag `api_tokens` is on, which it is by default. Switch it off, and they are gone: the routes answer 404, `menu()` lists nothing, and no token signs anyone in. The check still runs and turns every token away with `401`, also those of MCP clients and agents signed in through OAuth; it never lets a request through unchecked. The tokens stay, and work again once it is back on:
 
 ```rust,ignore
 laravel::feature::deactivate(laravel_rust_api_tokens::management).await?;
 ```
 
-`laravel_rust_api_tokens::menu()` lists the package's page for your menu, with its label key, link and flag.
+`laravel_rust_api_tokens::menu().await?` lists the package's page for your menu, with its label key, link and flag, and nothing while the package is off.
 
 ## The page
 
@@ -325,7 +325,7 @@ a holder that had no tokens, so what is built on tokens and outlives them goes w
 | `laravel api-tokens:list <holder> [--kind …]` | Lists a holder's tokens. |
 | `laravel api-tokens:revoke <id>` | Revokes a token. |
 | `laravel api-tokens:revoke-all <holder> [--kind …]` | Revokes every token of a holder. |
-| `laravel api-tokens:prune-expired [--hours 24]` | Deletes tokens that expired some time ago. |
+| `laravel api-tokens:prune-expired [--hours 24]` | Deletes tokens that expired some time ago; scheduled daily by the package. |
 | `laravel api-tokens:ui` | Writes the page into `resources/js` (with `ui`). |
 
 The console acts as the operator, who may give any declared ability, such as for a deployment's token.

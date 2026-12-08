@@ -101,3 +101,49 @@ async fn every_token_of_a_holder_is_revoked_and_old_ones_pruned(app: Application
 
     Ok(())
 }
+
+/// The package's pruning in the schedule, as `schedule:list --json` shows it.
+async fn scheduled_pruning(app: &Application) -> laravel::Result<Option<serde_json::Value>> {
+    let listed = app.command("schedule:list --json").await;
+    listed.assert_successful();
+    let tasks: Vec<serde_json::Value> = serde_json::from_str(listed.output().trim())?;
+
+    Ok(tasks.into_iter().find(|task| {
+        task["command"]
+            .as_str()
+            .is_some_and(|command| command.contains(" api-tokens:prune-expired "))
+    }))
+}
+
+fn pruning_later() -> Application {
+    common::configure(common::provider().prune_expired_after_hours(48).prune_daily_at("05:05")).create()
+}
+
+#[laravel::test(app = common::create)]
+async fn the_package_prunes_expired_tokens_every_day_on_one_runner(app: Application) -> laravel::Result<()> {
+    let pruning = scheduled_pruning(&app).await?.unwrap();
+
+    assert_eq!(pruning["expression"], "17 3 * * *");
+    let command = pruning["command"].as_str().unwrap();
+    assert!(
+        command.ends_with(" api-tokens:prune-expired '--hours' '24'"),
+        "{command}"
+    );
+    assert_eq!(pruning["on_one_server"], true);
+
+    Ok(())
+}
+
+#[laravel::test(app = pruning_later)]
+async fn the_pruning_keeps_the_time_and_the_hours_the_application_set(app: Application) -> laravel::Result<()> {
+    let pruning = scheduled_pruning(&app).await?.unwrap();
+
+    assert_eq!(pruning["expression"], "5 5 * * *");
+    let command = pruning["command"].as_str().unwrap();
+    assert!(
+        command.ends_with(" api-tokens:prune-expired '--hours' '48'"),
+        "{command}"
+    );
+
+    Ok(())
+}

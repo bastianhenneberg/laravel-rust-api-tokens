@@ -175,7 +175,7 @@ use laravel_rust_api_tokens::HasApiTokens;
 })
 ```
 
-Das erfasst `Auth::update_password` und jedes andere Speichern des Passworts. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; rufe also dort, wo ein Inhaber gelöscht wird, in derselben Transaktion `user.forget_token_holder()` auf: Das widerruft die Tokens und schickt `TokenHolderDeleted`, damit Pakete, die auf Tokens aufbauen, etwa OAuth, entfernen, was sie für den Inhaber aufbewahren. Plane `api-tokens:prune-expired` täglich ein, um abgelaufene Tokens wegzuräumen. `api-tokens:list` und `api-tokens:revoke-all` kennen nur Inhaber, die es gibt; ein Token eines gelöschten Inhabers widerrufst du früher mit `api-tokens:revoke <id>`.
+Das erfasst `Auth::update_password` und jedes andere Speichern des Passworts. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; rufe also dort, wo ein Inhaber gelöscht wird, in derselben Transaktion `user.forget_token_holder()` auf: Das widerruft die Tokens und schickt `TokenHolderDeleted`, damit Pakete, die auf Tokens aufbauen, etwa OAuth, entfernen, was sie für den Inhaber aufbewahren. Das Paket löscht Tokens 24 Stunden nach ihrem Ablauf, jeden Tag um 03:17 UTC mit `api-tokens:prune-expired`, das es selbst auf einem Runner einplant; setze `.prune_expired_after_hours(72)` und `.prune_daily_at("02:30")` am Provider für andere Werte. `api-tokens:list` und `api-tokens:revoke-all` kennen nur Inhaber, die es gibt; ein Token eines gelöschten Inhabers widerrufst du früher mit `api-tokens:revoke <id>`.
 
 Für viele Inhaber auf einmal gibt es zwei Funktionen, jede mit einer Abfrage, gleich wie viele Inhaber und Arten. Die Art jedes Inhabers kommt aus seinem `holder_kind()`, nie aus einer Zeichenkette; die Tokens einer anderen Art mit demselben Schlüssel bleiben also unberührt:
 
@@ -197,13 +197,13 @@ Ob ein Token alles darf, auch was die Anwendung später deklariert, sagt `token.
 
 ## 6. Einschalten
 
-Die Routen des Pakets antworten, solange das Feature-Flag `api_tokens` an ist, und das ist es von Anfang an. Schalte es aus, und sie antworten mit 404, während jedes Token weiter funktioniert:
+API-Tokens wirken, solange das Feature-Flag `api_tokens` an ist, und das ist es von Anfang an. Schalte es aus, und sie sind weg: Die Routen antworten mit 404, `menu()` liefert nichts, und kein Token meldet jemanden an. Die Prüfung läuft weiter und weist jedes Token mit `401` ab, auch die von MCP-Clients und über OAuth angemeldeten Agenten; sie lässt nie eine Anfrage ungeprüft durch. Die Tokens bleiben und wirken wieder, sobald es wieder an ist:
 
 ```rust,ignore
 laravel::feature::deactivate(laravel_rust_api_tokens::management).await?;
 ```
 
-`laravel_rust_api_tokens::menu()` nennt die Seite des Pakets für dein Menü, mit Label-Schlüssel, Link und Flag.
+`laravel_rust_api_tokens::menu().await?` nennt die Seite des Pakets für dein Menü, mit Label-Schlüssel, Link und Flag, und nichts, solange das Paket aus ist.
 
 ## Die Seite
 
@@ -326,7 +326,7 @@ für einen Inhaber ohne Tokens, damit geht, was auf Tokens aufbaut und sie über
 | `laravel api-tokens:list <holder> [--kind …]` | Listet die Tokens eines Inhabers. |
 | `laravel api-tokens:revoke <id>` | Widerruft ein Token. |
 | `laravel api-tokens:revoke-all <holder> [--kind …]` | Widerruft jedes Token eines Inhabers. |
-| `laravel api-tokens:prune-expired [--hours 24]` | Löscht Tokens, die vor einer Weile abgelaufen sind. |
+| `laravel api-tokens:prune-expired [--hours 24]` | Löscht Tokens, die vor einer Weile abgelaufen sind; das Paket plant ihn täglich ein. |
 | `laravel api-tokens:ui` | Schreibt die Seite nach `resources/js` (mit `ui`). |
 
 Die Konsole handelt als Betreiber, der jede deklarierte Fähigkeit geben darf, etwa für das Token eines Deployments.

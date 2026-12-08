@@ -7,6 +7,7 @@ use laravel::auth::{Authenticatable, RequestGuard};
 use laravel::cache;
 use laravel::context::Context;
 use laravel::db::Json;
+use laravel::feature;
 use laravel::http::header::{AUTHORIZATION, RETRY_AFTER, WWW_AUTHENTICATE};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
@@ -110,6 +111,9 @@ impl Rejection {
 
 /// The token a request carries in `Authorization: Bearer` and its holder, when it works; the reason otherwise.
 ///
+/// While the package is [switched off](crate::management), no token works: every one gets
+/// [`Rejection::Invalid`], before it is looked up.
+///
 /// The guard asks this; call it yourself where a route answers a missing token its own way, such as MCP's
 /// `resource_metadata`. A working token is noted as used and as the request's token, for [`CurrentToken`]. It keeps
 /// only the abilities its holder may still give, asked of [`HasApiTokens::grantable`] on every request, so taking a
@@ -153,6 +157,10 @@ async fn authenticate_at<U: HasApiTokens>(
     let Some(plain) = request.bearer_token() else {
         return Ok(Err(Rejection::Missing));
     };
+    // Switched off, no token signs anyone in: the check still runs and turns every token away, unread and unmarked...
+    if !feature::active(crate::management).await? {
+        return Ok(Err(Rejection::Invalid));
+    }
 
     // A token whose shape or checksum is wrong fails without asking anyone, so it costs no lookup and doesn't count
     // against the address: a client sending a broken token doesn't lock out the others behind the same proxy...

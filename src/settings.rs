@@ -13,6 +13,8 @@ pub(crate) struct Settings {
     pub(crate) max_tokens_per_holder: u64,
     pub(crate) max_lookups_at_once: u32,
     pub(crate) without_checksum: WithoutChecksum,
+    pub(crate) prune_expired_after_hours: u32,
+    pub(crate) prune_at: String,
 }
 
 impl Default for Settings {
@@ -25,6 +27,8 @@ impl Default for Settings {
             max_tokens_per_holder: 20,
             max_lookups_at_once: 100,
             without_checksum: WithoutChecksum::Refused,
+            prune_expired_after_hours: 24,
+            prune_at: "03:17".to_owned(),
         }
     }
 }

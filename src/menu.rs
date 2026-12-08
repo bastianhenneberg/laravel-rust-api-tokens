@@ -1,6 +1,6 @@
 //! The package's page for the application's menu, as data: where it shows up is the application's decision.
 
-use laravel::feature::Feature;
+use laravel::feature::{self, Feature};
 use laravel::prelude::*;
 use serde::Serialize;
 
@@ -17,10 +17,16 @@ pub struct MenuItem {
 
 /// The pages of the package, in menu order: the signed-in user's tokens.
 ///
+/// None while the package is [switched off](crate::management): its pages answer `404` then.
+///
 /// # Errors
 ///
-/// When [`routes`](crate::routes) aren't mounted.
-pub fn menu() -> laravel::Result<Vec<MenuItem>> {
+/// When the switch can't be read, or [`routes`](crate::routes) aren't mounted.
+pub async fn menu() -> laravel::Result<Vec<MenuItem>> {
+    if !feature::active(crate::management).await? {
+        return Ok(Vec::new());
+    }
+
     Ok(vec![MenuItem {
         label: "api-tokens.title",
         href: route!(crate::tokens::index)?,

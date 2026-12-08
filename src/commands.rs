@@ -113,7 +113,7 @@ pub async fn revoke_all(
     Ok(())
 }
 
-/// Delete the tokens that expired some time ago; schedule it daily.
+/// Delete the tokens that expired some time ago. Scheduled daily by the package.
 #[command("api-tokens:prune-expired")]
 pub async fn prune_expired(
     /// How many hours after expiring a token is kept, so its holder can still see that it expired.

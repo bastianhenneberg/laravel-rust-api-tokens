@@ -40,7 +40,24 @@ application didn't think of it: both answers are now the application's own, and 
    route.prefix("/settings").group(laravel_rust_api_tokens::routes);
    ```
 
+4. Call `menu().await?` where you called `menu()`.
+5. Take your scheduled task for `api-tokens:prune-expired` out: the package schedules it. Set
+   `.prune_expired_after_hours(...)` and `.prune_daily_at("HH:MM")` on the provider where 24 hours and 03:17 UTC
+   don't suit you.
+6. Mind the switch: switched off, **no token signs anyone in any more**, MCP's and OAuth's included.
+
+### Added
+
+- The provider schedules `api-tokens:prune-expired` daily on one runner, with `prune_expired_after_hours` and
+  `prune_daily_at` to set.
+
 ### Changed
+
+- **Switched off, no token works.** Until 0.3 the switch only hid the token pages and every token kept signing in.
+  Now `ApiTokenGuard` and `authenticate` turn every token away with `401` while `api_tokens` is off, before looking
+  it up: the check runs and refuses, it is never skipped. The tokens stay, with their expiry, and work again once it
+  is on. `menu()` lists nothing then.
+- `menu()` is async and returns a `Result`, as it reads the switch.
 
 - `HasApiTokens::may_use_tokens` and `HasApiTokens::may_grant` have no default any more. They were yes, so a holder
   that left them out could give a token `*` and kept working tokens after being deactivated.

@@ -214,7 +214,7 @@ async fn a_user_revokes_all_their_tokens_at_once(app: Application) -> laravel::R
 }
 
 #[laravel::test(app = common::create)]
-async fn switched_off_the_routes_are_missing_and_tokens_still_work(app: Application) -> laravel::Result<()> {
+async fn switched_off_the_routes_are_missing_and_no_token_signs_anyone_in(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let issued = ada.create_token("phone").await?;
     let other = token_for(&ada, &[READ_POSTS]).await?;
@@ -230,12 +230,19 @@ async fn switched_off_the_routes_are_missing_and_tokens_still_work(app: Applicat
         .acting_as(&ada)
         .await
         .assert_not_found();
-    app.assert_model_exists(&issued.token).await;
+    assert_eq!(laravel_rust_api_tokens::menu().await?, Vec::new());
+    // The check still runs and turns every token away, and notes none as used: a switch never lets a request through...
     app.get("/api/me")
         .token(issued.plain_text_token.expose())
         .await
-        .assert_ok();
-    app.get("/api/posts").token(&other).await.assert_ok();
+        .assert_unauthorized();
+    app.get("/api/posts").token(&other).await.assert_unauthorized();
+    app.assert_model_exists(&issued.token).await;
+    let used = ApiToken::query()
+        .filter(ApiToken::last_used_at.is_not_null())
+        .count()
+        .await?;
+    assert_eq!(used, 0);
 
     feature::activate(management).await?;
     app.get("/settings/api-tokens")
@@ -243,13 +250,17 @@ async fn switched_off_the_routes_are_missing_and_tokens_still_work(app: Applicat
         .acting_as(&ada)
         .await
         .assert_ok();
+    app.get("/api/me")
+        .token(issued.plain_text_token.expose())
+        .await
+        .assert_ok();
 
     Ok(())
 }
 
 #[laravel::test(app = common::create)]
-fn the_menu_names_the_token_page_where_it_is_mounted(_app: Application) -> laravel::Result<()> {
-    let [tokens] = laravel_rust_api_tokens::menu()?.try_into().expect("one page");
+async fn the_menu_names_the_token_page_where_it_is_mounted(_app: Application) -> laravel::Result<()> {
+    let [tokens] = laravel_rust_api_tokens::menu().await?.try_into().expect("one page");
 
     assert_eq!(tokens.label, "api-tokens.title");
     assert!(tokens.href.ends_with("/settings/api-tokens"), "{}", tokens.href);

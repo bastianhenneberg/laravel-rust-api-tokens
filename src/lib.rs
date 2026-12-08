@@ -147,6 +147,22 @@ impl ApiTokensServiceProvider {
         self
     }
 
+    /// How many hours after expiring a token is deleted: 24 unless set, so its holder can still see that it expired.
+    /// The package deletes them every day with `api-tokens:prune-expired`, which it schedules on one runner.
+    #[must_use]
+    pub fn prune_expired_after_hours(mut self, hours: u32) -> Self {
+        self.settings.prune_expired_after_hours = hours;
+        self
+    }
+
+    /// Delete expired tokens every day at `time`, `HH:MM` in UTC; 03:17 unless set. An invalid time keeps the
+    /// application from starting.
+    #[must_use]
+    pub fn prune_daily_at(mut self, time: impl Into<String>) -> Self {
+        self.settings.prune_at = time.into();
+        self
+    }
+
     /// Lets in tokens without a checksum, `<prefix>_<id>_<secret>`, such as those an application issued before it
     /// used this package, but only those issued that way: rows the application marks `issued_without_checksum` when
     /// it moves them into `api_tokens`. A token the package issued is refused without its checksum, like a wrong one.
@@ -165,6 +181,13 @@ impl ServiceProvider for ApiTokensServiceProvider {
         app.instance(self.settings.clone());
         app.instance(self.holders);
         (self.register_guard)(app);
+        app.schedule()
+            .command(format!(
+                "api-tokens:prune-expired --hours {}",
+                self.settings.prune_expired_after_hours
+            ))
+            .daily_at(&self.settings.prune_at)
+            .on_one_runner();
     }
 
     fn boot(&self, _app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
