@@ -19,6 +19,9 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 
 - Requires laravel-rust 0.3 (and its `laravel-rust-cache` 0.3, for the lookup places the guard holds).
 - `crc` no longer comes with the framework, which brought it through sqlx; it is now one crate more in your tree.
+- A token in the URL is refused as `?token=` too, as clients send it, where the value is one of the package's tokens:
+  `400` with `Bearer error="invalid_request"`, as for `?access_token=`. A `token` holding anything else, such as an
+  invitation's, still belongs to the application.
 - Failed tokens and lookups at once count an IPv6 client by its /64 instead of its single address: a provider hands
   each client a whole /64 (RFC 4291, RFC 6177), so a guesser could take a fresh address for every 30 guesses. IPv4
   addresses count as before.

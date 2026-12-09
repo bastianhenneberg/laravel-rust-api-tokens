@@ -200,6 +200,8 @@ async fn a_token_in_the_url_is_refused_even_with_a_header(app: Application) -> l
         format!("/api/me?access%5ftoken={token}"),
         format!("/api/me?%61ccess_token={token}"),
         "/api/me?access_token".to_owned(),
+        format!("/api/me?token={token}"),
+        format!("/api/me?%74oken={token}"),
     ] {
         app.get(&url)
             .token(&token)
@@ -209,6 +211,7 @@ async fn a_token_in_the_url_is_refused_even_with_a_header(app: Application) -> l
             .assert_json(json!({ "message": TOKEN_IN_URL }));
     }
     app.get("/api/me?my_access_token=1").token(&token).await.assert_ok();
+    app.get("/api/me?token=invitation-42").token(&token).await.assert_ok();
 
     Ok(())
 }

@@ -255,7 +255,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 | --- | --- |
 | Kein Token | 401, `WWW-Authenticate: Bearer` |
 | Ein Token, das falsch geformt, unbekannt, falsch, abgelaufen oder widerrufen ist, oder dessen Inhaber fehlt oder keine Tokens benutzen darf | 401, `WWW-Authenticate: Bearer error="invalid_token"` |
-| Ein Token in der URL (`?access_token=`) oder mehr als ein `Authorization`-Header | 400, `WWW-Authenticate: Bearer error="invalid_request"` |
+| Ein Token in der URL (`?access_token=`, oder `?token=` mit einem Token des Pakets) oder mehr als ein `Authorization`-Header | 400, `WWW-Authenticate: Bearer error="invalid_request"` |
 | Ein Token ohne eine Fähigkeit, die die Route braucht | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | Mehr als 30 falsche Tokens in einer Minute von einer Adresse, oder mehr Tokens gleichzeitig als `max_lookups_at_once` | 429, `Retry-After` |
 

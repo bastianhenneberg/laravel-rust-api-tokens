@@ -17,7 +17,7 @@ use laravel_rust_support::ClientKey;
 
 use crate::ability::EVERY_ABILITY;
 use crate::messages::{SEVERAL_TOKENS, TOKEN_IN_URL, UNAUTHENTICATED};
-use crate::plain::{self, Presented};
+use crate::plain::{self, Presented, WithoutChecksum};
 use crate::settings::Settings;
 use crate::{Ability, ApiToken, HasApiTokens};
 
@@ -316,12 +316,15 @@ async fn working<U: HasApiTokens>(
     Ok(Some(Authentication { token, holder }))
 }
 
-/// Whether the query string has `access_token`, however it is spelled in percent-encoding.
+/// Whether the query string has `access_token` (RFC 6750 §2.3), or a `token` that holds one of the package's tokens,
+/// as clients send it too, however either is spelled in percent-encoding. A `token` that holds anything else, such as
+/// an invitation's, belongs to the application.
 fn has_token_in_url(request: &Request) -> bool {
-    request
-        .uri()
-        .query()
-        .is_some_and(|query| form_urlencoded::parse(query.as_bytes()).any(|(name, _)| name == "access_token"))
+    request.uri().query().is_some_and(|query| {
+        form_urlencoded::parse(query.as_bytes()).any(|(name, value)| {
+            name == "access_token" || (name == "token" && plain::parse(&value, WithoutChecksum::Accepted).is_some())
+        })
+    })
 }
 
 /// The token the request was let in with, by [`ApiTokenGuard`] or [`authenticate`]. A handler that takes it answers
