@@ -1772,13 +1772,11 @@ version = "0.5.0"
 dependencies = [
  "crc",
  "form_urlencoded",
- "hex",
  "laravel-rust",
  "laravel-rust-cache",
+ "laravel-rust-support",
  "serde",
  "serde_json",
- "sha2 0.11.3",
- "subtle",
  "tracing",
 ]
 
@@ -2244,6 +2242,17 @@ dependencies = [
  "tokio",
  "ulid",
  "uuid",
+]
+
+[[package]]
+name = "laravel-rust-support"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7da791046f5a056b2d4717c9ee86f64953ec626814cd053ba980c20d599c8d75"
+dependencies = [
+ "hex",
+ "sha2 0.11.3",
+ "subtle",
 ]
 
 [[package]]
