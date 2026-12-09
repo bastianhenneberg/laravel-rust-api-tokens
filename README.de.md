@@ -34,7 +34,7 @@ routing.api(|route| {
 ## Voraussetzungen
 
 - Rust 1.99 oder neuer
-- `laravel-rust` 0.2 mit einem Datenbanktreiber, und die Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Pakets liegt. Getestet sind PostgreSQL, MySQL 8.4, MariaDB 11.8 und SQLite.
+- `laravel-rust` 0.3 mit einem Datenbanktreiber, und die Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Pakets liegt. Getestet sind PostgreSQL, MySQL 8.4, MariaDB 11.8 und SQLite.
 
 | Feature | Standard | Was es tut |
 | --- | --- | --- |

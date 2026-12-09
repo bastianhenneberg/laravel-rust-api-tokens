@@ -152,7 +152,7 @@ async fn a_client_that_goes_away_during_its_lookup_leaves_its_place_free(app: Ap
         let mut slow = std::pin::pin!(me(&app, &slow, [203, 0, 113, 10]));
         while !SLOW_LOOKUP_BEGUN.load(Ordering::SeqCst) {
             let waited = task::timeout(10.milliseconds(), slow.as_mut()).await;
-            assert!(waited.is_err(), "the slow lookup never ends");
+            assert!(waited.is_err(), "the slow lookup ended, though it waits forever");
         }
     }
 

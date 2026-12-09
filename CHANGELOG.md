@@ -47,6 +47,9 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 
 - The README says under Limitations that revoking stops every request after it, not one whose guard read the token a
   moment before.
+- The recipe for ending every token on a new password listens for `PasswordChanged` of laravel-rust-authentication
+  first, in the transaction that changes the password, and says that revoking ends the agents laravel-rust-oauth
+  connected too. The one for `Updated<User>` stays, for an application without that package.
 
 ### Semver
 
