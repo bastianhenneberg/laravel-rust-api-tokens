@@ -17,7 +17,7 @@ use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::HasApiTokens;
 use robot::Robot;
 
-/// The SQL of every query from now on, in lowercase.
+/// The SQL of every query from now on, in lowercase, as the application runs it.
 fn record_queries() -> Arc<Mutex<Vec<String>>> {
     let queries = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&queries);
@@ -25,9 +25,32 @@ fn record_queries() -> Arc<Mutex<Vec<String>>> {
         recorded
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(query.sql.to_lowercase());
+            .push(as_the_application_runs_it(query.sql.to_lowercase()));
     });
     queries
+}
+
+/// The statement as the application runs it. A test runs in a transaction of its own, so each transaction of the
+/// package is a savepoint in it, one level deeper than in the application: the first is the application's own
+/// `begin`, `commit` or `rollback`.
+fn as_the_application_runs_it(statement: String) -> String {
+    let level = |rest: &str| rest.strip_prefix("laravel_savepoint_")?.parse::<u32>().ok();
+    let (verb, rest) = if let Some(rest) = statement.strip_prefix("release savepoint ") {
+        ("release savepoint", rest)
+    } else if let Some(rest) = statement.strip_prefix("rollback to savepoint ") {
+        ("rollback to savepoint", rest)
+    } else if let Some(rest) = statement.strip_prefix("savepoint ") {
+        ("savepoint", rest)
+    } else {
+        return statement;
+    };
+    match (verb, level(rest)) {
+        ("savepoint", Some(1)) => "begin".to_owned(),
+        ("release savepoint", Some(1)) => "commit".to_owned(),
+        ("rollback to savepoint", Some(1)) => "rollback".to_owned(),
+        (verb, Some(level)) => format!("{verb} laravel_savepoint_{}", level - 1),
+        (_, None) => statement,
+    }
 }
 
 #[laravel::test(app = common::create)]
@@ -40,10 +63,12 @@ async fn a_token_is_counted_and_stored_in_one_transaction_after_the_holders_lock
     token_for(&ada, &[]).await?;
 
     let count = r#"select count(*) as "aggregate" from "api_tokens" where "api_tokens"."holder_type" = $1 and "api_tokens"."holder_id" = $2 and "api_tokens"."resource" is null and "api_tokens"."expires_at" > $3"#;
-    let insert = r#"insert into "api_tokens" ("holder_type", "holder_id", "name", "secret_hash", "issued_without_checksum", "abilities", "expires_at", "resource", "created_at", "updated_at") values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *"#;
+    let insert = r#"insert into "api_tokens" ("holder_type", "holder_id", "name", "secret_hash", "issued_without_checksum", "abilities", "expires_at", "resource", "created_at", "updated_at") values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning "id", "holder_type", "holder_id", "name", "secret_hash", "issued_without_checksum", "abilities", "expires_at", "resource", "last_used_at", "created_at", "updated_at""#;
     let count_locked = "select count(*) as `aggregate` from (select null as `aggregate_value` from `api_tokens` where `api_tokens`.`holder_type` = ? and `api_tokens`.`holder_id` = ? and `api_tokens`.`resource` is null and `api_tokens`.`expires_at` > ? for update) as `aggregate_table`";
     let insert_unquoted = "insert into `api_tokens` (`holder_type`, `holder_id`, `name`, `secret_hash`, `issued_without_checksum`, `abilities`, `expires_at`, `resource`, `created_at`, `updated_at`) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-    let insert_returning = format!("{insert_unquoted} returning *");
+    let insert_returning = format!(
+        "{insert_unquoted} returning `id`, `holder_type`, `holder_id`, `name`, `secret_hash`, `issued_without_checksum`, `abilities`, `expires_at`, `resource`, `last_used_at`, `created_at`, `updated_at`"
+    );
     let expected = match db::default_connection()?.driver() {
         Driver::Postgres => vec![
             "begin",
@@ -57,7 +82,7 @@ async fn a_token_is_counted_and_stored_in_one_transaction_after_the_holders_lock
             "begin",
             count_locked,
             insert_unquoted,
-            "select `api_tokens`.* from `api_tokens` where `api_tokens`.`id` = ? limit 1",
+            "select `api_tokens`.`id`, `api_tokens`.`holder_type`, `api_tokens`.`holder_id`, `api_tokens`.`name`, `api_tokens`.`secret_hash`, `api_tokens`.`issued_without_checksum`, `api_tokens`.`abilities`, `api_tokens`.`expires_at`, `api_tokens`.`resource`, `api_tokens`.`last_used_at`, `api_tokens`.`created_at`, `api_tokens`.`updated_at` from `api_tokens` where `api_tokens`.`id` = ? limit 1",
             "commit",
         ],
         Driver::MariaDb => vec!["begin", count_locked, &insert_returning, "commit"],
