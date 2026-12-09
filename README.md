@@ -158,7 +158,24 @@ routing.web(|route| {
 });
 ```
 
-A new password should end every token. The package doesn't know your password change, so listen for it in `src/app.rs`:
+A new password should end every token. The package doesn't know your password change, so listen for it. With `laravel-rust-authentication`, listen for its `PasswordChanged`, which comes for exactly a new password, changed in the profile or chosen through a link:
+
+```rust,ignore
+use laravel::event::{Event, listener};
+use laravel_rust_api_tokens::HasApiTokens;
+use laravel_rust_authentication::events::PasswordChanged;
+
+#[listener(at_dispatch)]
+pub async fn revoke_tokens_after_a_new_password(event: Event<PasswordChanged>) -> laravel::Result<()> {
+    if let Some(user) = User::query().find(event.user_id).await? {
+        user.revoke_tokens().await?;
+    }
+
+    Ok(())
+}
+```
+
+`at_dispatch` runs it in the transaction that changes the password, so both happen or neither does. Without that package, listen for the save of the password on your model in `src/app.rs`:
 
 ```rust,ignore
 use laravel::event::Event;
@@ -175,7 +192,7 @@ use laravel_rust_api_tokens::HasApiTokens;
 })
 ```
 
-This catches `Auth::update_password` and every other save of the password. Tokens keep their holder's kind and key, not a foreign key, so where a holder is deleted, call `user.forget_token_holder()` in the same transaction: it revokes the tokens and dispatches `TokenHolderDeleted`, so packages built on them, such as OAuth, remove what they keep for the holder. The package deletes tokens 24 hours after they expired, every day at 03:17 UTC with `api-tokens:prune-expired`, which it schedules itself on one runner; set `.keep_expired_for(3.days())` and `.prune_daily_at("02:30")` on the provider for others. `api-tokens:list` and `api-tokens:revoke-all` know only holders that exist; revoke a deleted holder's token sooner with `api-tokens:revoke <id>`.
+It hears every save through the model, `Auth::update_password` included, but not a password written by a query. Revoking dispatches `TokensRevoked`, so `laravel-rust-oauth` ends the agents connected with those tokens too. Tokens keep their holder's kind and key, not a foreign key, so where a holder is deleted, call `user.forget_token_holder()` in the same transaction: it revokes the tokens and dispatches `TokenHolderDeleted`, so packages built on them, such as OAuth, remove what they keep for the holder. The package deletes tokens 24 hours after they expired, every day at 03:17 UTC with `api-tokens:prune-expired`, which it schedules itself on one runner; set `.keep_expired_for(3.days())` and `.prune_daily_at("02:30")` on the provider for others. `api-tokens:list` and `api-tokens:revoke-all` know only holders that exist; revoke a deleted holder's token sooner with `api-tokens:revoke <id>`.
 
 For many holders at once there are two functions, each with one query however many holders and kinds. Each holder's kind comes from its `holder_kind()`, never from a string, so the tokens of another kind with the same key stay untouched:
 

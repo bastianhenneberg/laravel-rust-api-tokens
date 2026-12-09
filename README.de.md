@@ -158,7 +158,24 @@ routing.web(|route| {
 });
 ```
 
-Ein neues Passwort sollte jedes Token beenden. Das Paket kennt deinen Passwortwechsel nicht, also hör in `src/app.rs` darauf:
+Ein neues Passwort sollte jedes Token beenden. Das Paket kennt deinen Passwortwechsel nicht, also hör darauf. Mit `laravel-rust-authentication` hörst du auf dessen `PasswordChanged`, das genau für ein neues Passwort kommt, im Profil geändert oder über einen Link gewählt:
+
+```rust,ignore
+use laravel::event::{Event, listener};
+use laravel_rust_api_tokens::HasApiTokens;
+use laravel_rust_authentication::events::PasswordChanged;
+
+#[listener(at_dispatch)]
+pub async fn revoke_tokens_after_a_new_password(event: Event<PasswordChanged>) -> laravel::Result<()> {
+    if let Some(user) = User::query().find(event.user_id).await? {
+        user.revoke_tokens().await?;
+    }
+
+    Ok(())
+}
+```
+
+`at_dispatch` führt ihn in der Transaktion aus, die das Passwort ändert: Beides geschieht oder keines. Ohne dieses Paket hörst du in `src/app.rs` auf das Speichern des Passworts am Model:
 
 ```rust,ignore
 use laravel::event::Event;
@@ -175,7 +192,7 @@ use laravel_rust_api_tokens::HasApiTokens;
 })
 ```
 
-Das erfasst `Auth::update_password` und jedes andere Speichern des Passworts. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; rufe also dort, wo ein Inhaber gelöscht wird, in derselben Transaktion `user.forget_token_holder()` auf: Das widerruft die Tokens und schickt `TokenHolderDeleted`, damit Pakete, die auf Tokens aufbauen, etwa OAuth, entfernen, was sie für den Inhaber aufbewahren. Das Paket löscht Tokens 24 Stunden nach ihrem Ablauf, jeden Tag um 03:17 UTC mit `api-tokens:prune-expired`, das es selbst auf einem Runner einplant; setze `.keep_expired_for(3.days())` und `.prune_daily_at("02:30")` am Provider für andere Werte. `api-tokens:list` und `api-tokens:revoke-all` kennen nur Inhaber, die es gibt; ein Token eines gelöschten Inhabers widerrufst du früher mit `api-tokens:revoke <id>`.
+Das hört jedes Speichern über das Model, `Auth::update_password` eingeschlossen, aber kein Passwort, das eine Abfrage schreibt. Widerrufen schickt `TokensRevoked`, also beendet `laravel-rust-oauth` auch die Agenten, die mit diesen Tokens verbunden sind. Tokens merken sich Art und Schlüssel ihres Inhabers, keinen Fremdschlüssel; rufe also dort, wo ein Inhaber gelöscht wird, in derselben Transaktion `user.forget_token_holder()` auf: Das widerruft die Tokens und schickt `TokenHolderDeleted`, damit Pakete, die auf Tokens aufbauen, etwa OAuth, entfernen, was sie für den Inhaber aufbewahren. Das Paket löscht Tokens 24 Stunden nach ihrem Ablauf, jeden Tag um 03:17 UTC mit `api-tokens:prune-expired`, das es selbst auf einem Runner einplant; setze `.keep_expired_for(3.days())` und `.prune_daily_at("02:30")` am Provider für andere Werte. `api-tokens:list` und `api-tokens:revoke-all` kennen nur Inhaber, die es gibt; ein Token eines gelöschten Inhabers widerrufst du früher mit `api-tokens:revoke <id>`.
 
 Für viele Inhaber auf einmal gibt es zwei Funktionen, jede mit einer Abfrage, gleich wie viele Inhaber und Arten. Die Art jedes Inhabers kommt aus seinem `holder_kind()`, nie aus einer Zeichenkette; die Tokens einer anderen Art mit demselben Schlüssel bleiben also unberührt:
 
