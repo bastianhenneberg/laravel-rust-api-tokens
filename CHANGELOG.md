@@ -12,11 +12,21 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 
 1. Upgrade the application to laravel-rust 0.3 first, as its `docs/upgrade.md` describes, and raise this dependency
    to `0.5` in the same step: the earlier releases of this package need laravel-rust 0.2.
-2. Nothing changes in how you use the package. Its migrations take the framework's renamed `Transaction` and run
+2. Nothing else changes in how you use the package. Its migrations take the framework's renamed `Transaction` and run
    unchanged, under the names they had, so `laravel migrate` runs none of them again.
+3. If your own route takes the package's form, rename `tokens::NewToken` to `tokens::TokenForm`: the MCP access
+   package has a `NewToken` of its own, which means something else.
+
+### Added
+
+- `Holder` (`<kind>:<id>`, `Holder::of`, `FromStr`, serialized as text) and `InvalidHolder`, the one name for a token
+  holder that the packages built on tokens share. It moves here from the MCP access package, unchanged.
+- `SecretHash` is exported, with `SecretHash::of` and `matches`, for a package that stores secrets of its own, such as
+  the OAuth package's codes.
 
 ### Changed
 
+- `tokens::NewToken` is `tokens::TokenForm`, as the form of the permissions package is `RoleForm`.
 - Requires laravel-rust 0.3 (and its `laravel-rust-cache` 0.3, for the lookup places the guard holds).
 - `crc` no longer comes with the framework, which brought it through sqlx; it is now one crate more in your tree.
 - A token in the URL is refused as `?token=` too, as clients send it, where the value is one of the package's tokens:
@@ -41,7 +51,8 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 ### Semver
 
 A minor release: the framework's types are part of the public API (the guard, the routes, the migrations), and they
-are those of laravel-rust 0.3. Every function of the package and its signature stay.
+are those of laravel-rust 0.3. `tokens::NewToken` is renamed to `tokens::TokenForm`; every other function and type of
+the package and its signature stay, and `Holder`, `InvalidHolder` and `SecretHash` are added.
 
 ## 0.4.1 – 2026-12-09
 

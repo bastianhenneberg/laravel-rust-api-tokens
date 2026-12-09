@@ -1,6 +1,8 @@
 //! Whoever holds tokens: the application's users, and perhaps service accounts.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::str::FromStr;
 
 use laravel::db::{self, col};
 use laravel::time::Timestamp;
@@ -236,6 +238,74 @@ pub fn stored_holder_id(holder: &impl HasApiTokens) -> laravel::Result<i64> {
         .map_err(|_too_large| laravel::Error::msg("A token holder's key must fit a signed 64-bit integer."))
 }
 
+/// A holder of tokens as the packages built on this one name it, `<kind>:<id>` such as `user:5`: user 5 and service
+/// account 5 are two holders. The MCP access, OAuth and audit packages take this one type.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(into = "String")]
+pub struct Holder {
+    /// The kind it is stored as, such as [`USER`].
+    pub kind: String,
+    /// Its key among holders of its kind, as tokens store it.
+    pub id: i64,
+}
+
+impl Holder {
+    /// The holder of `kind` with `id`.
+    #[must_use]
+    pub fn new(kind: impl Into<String>, id: i64) -> Self {
+        Self { kind: kind.into(), id }
+    }
+
+    /// The holder `holder` is, with its key as tokens store it.
+    ///
+    /// # Errors
+    ///
+    /// When its key doesn't fit a signed 64-bit integer, as no token can be stored for it.
+    pub fn of<H: HasApiTokens>(holder: &H) -> laravel::Result<Self> {
+        Ok(Self::new(holder.holder_kind(), stored_holder_id(holder)?))
+    }
+}
+
+impl fmt::Display for Holder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.kind, self.id)
+    }
+}
+
+impl From<Holder> for String {
+    fn from(holder: Holder) -> Self {
+        holder.to_string()
+    }
+}
+
+/// `<kind>:<id>`, as a URL names a holder. A kind that is empty or holds a control character names no holder: no kind
+/// is, and the database would refuse it.
+impl FromStr for Holder {
+    type Err = InvalidHolder;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (kind, id) = text.split_once(':').ok_or(InvalidHolder)?;
+        let id = id.parse().map_err(|_not_a_key| InvalidHolder)?;
+        if kind.is_empty() || kind.chars().any(char::is_control) {
+            return Err(InvalidHolder);
+        }
+
+        Ok(Self::new(kind, id))
+    }
+}
+
+/// Text that names no holder: it isn't `<kind>:<id>` with a kind and a whole number as the id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidHolder;
+
+impl fmt::Display for InvalidHolder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("A holder is written as <kind>:<id>, such as user:5.")
+    }
+}
+
+impl std::error::Error for InvalidHolder {}
+
 /// How a holder's tokens are used, from [`token_use_of`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
@@ -409,4 +479,21 @@ pub(crate) async fn granted(holder: &impl HasApiTokens, asked: &[Ability]) -> la
         .copied()
         .filter(|ability| given.contains(ability))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Holder, InvalidHolder};
+
+    #[test]
+    fn a_holder_reads_and_writes_as_kind_and_id() {
+        let holder: Holder = "service_account:5".parse().expect("a holder");
+
+        assert_eq!(holder, Holder::new("service_account", 5));
+        assert_eq!(holder.to_string(), "service_account:5");
+        assert_eq!(serde_json::to_value(&holder).expect("json"), "service_account:5");
+        for text in ["user", "user:five", ":5", "us\u{0}er:5"] {
+            assert_eq!(text.parse::<Holder>(), Err(InvalidHolder), "{text:?}");
+        }
+    }
 }

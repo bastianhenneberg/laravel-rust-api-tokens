@@ -51,7 +51,8 @@ pub use guard::{
     ApiTokenGuard, Authentication, CurrentToken, Rejection, authenticate, authenticate_for, current_token,
 };
 pub use holder::{
-    HasApiTokens, TokenUse, USER, revoke_tokens_held_by, revoke_tokens_of, stored_holder_id, token_use_of,
+    HasApiTokens, Holder, InvalidHolder, TokenUse, USER, revoke_tokens_held_by, revoke_tokens_of, stored_holder_id,
+    token_use_of,
 };
 pub use issue::{NewAccessToken, PendingToken, PlainTextToken};
 pub use menu::{MenuItem, menu};
@@ -61,7 +62,7 @@ pub use messages::{
 };
 pub use middleware::RequireAbilities;
 pub use switch::management;
-pub use token::ApiToken;
+pub use token::{ApiToken, SecretHash};
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
 

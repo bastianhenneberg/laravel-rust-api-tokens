@@ -163,7 +163,7 @@ impl ApiToken {
 
     /// Whether `secret` is this token's. How long the answer takes doesn't tell how much of a guess was right.
     pub(crate) fn has_secret(&self, secret: &str) -> bool {
-        laravel_rust_support::same_hash(&self.secret_hash.0, &hash(secret).0)
+        self.secret_hash.matches(secret)
     }
 
     /// Notes that a client used the token, at most once a minute, so that reading doesn't write on every request.
@@ -186,8 +186,10 @@ impl ApiToken {
     }
 }
 
-/// The stored SHA-256 of a token's secret. Its debug output is `SecretHash([redacted])`, so a token in a log line
-/// shows no hash, as the framework's `PasswordHash` and `RememberToken` do.
+/// The stored SHA-256 of a secret, in lowercase hex.
+///
+/// A token's here, a code's or a client secret's in the OAuth package. Its debug output is `SecretHash([redacted])`,
+/// so a token in a log line shows no hash, as the framework's `PasswordHash` and `RememberToken` do.
 #[derive(Clone, PartialEq, Eq, Newtype)]
 pub struct SecretHash(String);
 
@@ -197,9 +199,18 @@ impl std::fmt::Debug for SecretHash {
     }
 }
 
-/// How a secret is stored: SHA-256, in lowercase hex.
-pub(crate) fn hash(secret: &str) -> SecretHash {
-    SecretHash(laravel_rust_support::sha256_hex(secret))
+impl SecretHash {
+    /// The hash of `secret`, as it is stored and looked up.
+    #[must_use]
+    pub fn of(secret: &str) -> Self {
+        Self(laravel_rust_support::sha256_hex(secret))
+    }
+
+    /// Whether `secret` is the one hashed here. How long the answer takes doesn't tell how much of a guess was right.
+    #[must_use]
+    pub fn matches(&self, secret: &str) -> bool {
+        laravel_rust_support::same_hash(&self.0, &Self::of(secret).0)
+    }
 }
 
 #[cfg(test)]
@@ -209,9 +220,11 @@ mod tests {
     #[test]
     fn secrets_are_stored_as_sha256_in_hex() {
         assert_eq!(
-            hash("abc").0,
+            SecretHash::of("abc").0,
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        assert_eq!(format!("{:?}", hash("abc")), "SecretHash([redacted])");
+        assert_eq!(format!("{:?}", SecretHash::of("abc")), "SecretHash([redacted])");
+        assert!(SecretHash::of("abc").matches("abc"));
+        assert!(!SecretHash::of("abc").matches("abd"));
     }
 }

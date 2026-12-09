@@ -306,6 +306,14 @@ the ways that revoke several tokens delete them by query and tell them only thro
 `forget_token_holder` dispatches `TokenHolderDeleted` with the holder's kind and key after its `TokensRevoked`, also for
 a holder that had no tokens, so what is built on tokens and outlives them goes with the holder.
 
+## Building on tokens
+
+A package or application that keeps something per token holder names the holder with `Holder`: its kind and its key
+as tokens store them, written `user:5`. `Holder::of(&user)` takes it from any `HasApiTokens`, `"user:5".parse()` reads
+it back, and it serializes as that text. The MCP access, OAuth and audit packages take this one type, so a holder means
+the same in each. A secret of its own, such as a code, is stored as `SecretHash::of(&secret)`, a column type like
+`ApiToken`'s, and checked with `matches`, which takes as long however much of a guess was right.
+
 ## The routes
 
 | Method | Path | With `ui` | As JSON |
@@ -340,7 +348,7 @@ use laravel::http::header::CACHE_CONTROL;
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 use laravel::view::{View, data, view};
-use laravel_rust_api_tokens::tokens::NewToken;
+use laravel_rust_api_tokens::tokens::TokenForm;
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
 
 pub async fn index(auth: Auth<User>) -> laravel::Result<View> {
@@ -350,8 +358,8 @@ pub async fn index(auth: Auth<User>) -> laravel::Result<View> {
     Ok(view("api_tokens.index", data! { tokens }))
 }
 
-// `NewToken` asks for the user's password, as the package's own route does.
-pub async fn store(auth: Auth<User>, input: ValidRequest<NewToken>) -> laravel::Result<Response> {
+// `TokenForm` asks for the user's password, as the package's own route does.
+pub async fn store(auth: Auth<User>, input: ValidRequest<TokenForm>) -> laravel::Result<Response> {
     let me = auth.user().await?.or_abort(401)?;
     let (form, _) = input.into_parts();
     let mut pending = me.create_token(form.name).abilities_named(form.abilities.unwrap_or_default());

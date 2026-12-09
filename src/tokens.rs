@@ -30,7 +30,7 @@ use crate::{ApiToken, HasApiTokens};
 #[laravel::input]
 #[derive(Debug)]
 #[validate(authenticated)]
-pub struct NewToken {
+pub struct TokenForm {
     /// What the user calls it, such as "iPhone".
     #[validate(required)]
     pub name: String,
@@ -182,7 +182,7 @@ struct Issued<'a> {
 }
 
 /// `POST /api-tokens`: issue a token for the signed-in user, who confirms it with their password.
-pub async fn store(input: ValidRequest<NewToken>) -> laravel::Result<Response> {
+pub async fn store(input: ValidRequest<TokenForm>) -> laravel::Result<Response> {
     let (form, request) = input.into_parts();
     let user = signed_in(&request).await?;
     let mut pending = user

@@ -307,6 +307,15 @@ löschen per Abfrage und melden sie nur über `TokensRevoked`.
 `forget_token_holder` meldet nach seinem `TokensRevoked` `TokenHolderDeleted` mit Art und Schlüssel des Inhabers, auch
 für einen Inhaber ohne Tokens, damit geht, was auf Tokens aufbaut und sie überdauert, mit dem Inhaber.
 
+## Auf Tokens aufbauen
+
+Ein Paket oder eine Anwendung, die etwas je Token-Inhaber speichert, nennt den Inhaber mit `Holder`: seine Art und
+seinen Schlüssel, wie Tokens sie speichern, geschrieben `user:5`. `Holder::of(&user)` nimmt ihn von jedem
+`HasApiTokens`, `"user:5".parse()` liest ihn zurück, und er wird als dieser Text serialisiert. Die Pakete für MCP,
+OAuth und das Audit-Log nehmen genau diesen Typ, ein Inhaber bedeutet also in jedem dasselbe. Ein eigenes Geheimnis,
+etwa ein Code, wird als `SecretHash::of(&secret)` gespeichert, ein Spaltentyp wie bei `ApiToken`, und mit `matches`
+geprüft, das gleich lange braucht, egal wie viel eines Rateversuchs stimmte.
+
 ## Die Routen
 
 | Methode | Pfad | Mit `ui` | Als JSON |
@@ -341,7 +350,7 @@ use laravel::http::header::CACHE_CONTROL;
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 use laravel::view::{View, data, view};
-use laravel_rust_api_tokens::tokens::NewToken;
+use laravel_rust_api_tokens::tokens::TokenForm;
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
 
 pub async fn index(auth: Auth<User>) -> laravel::Result<View> {
@@ -351,8 +360,8 @@ pub async fn index(auth: Auth<User>) -> laravel::Result<View> {
     Ok(view("api_tokens.index", data! { tokens }))
 }
 
-// `NewToken` verlangt das Passwort des Benutzers, wie die Route des Pakets.
-pub async fn store(auth: Auth<User>, input: ValidRequest<NewToken>) -> laravel::Result<Response> {
+// `TokenForm` verlangt das Passwort des Benutzers, wie die Route des Pakets.
+pub async fn store(auth: Auth<User>, input: ValidRequest<TokenForm>) -> laravel::Result<Response> {
     let me = auth.user().await?.or_abort(401)?;
     let (form, _) = input.into_parts();
     let mut pending = me.create_token(form.name).abilities_named(form.abilities.unwrap_or_default());

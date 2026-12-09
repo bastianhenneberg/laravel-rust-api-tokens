@@ -14,7 +14,7 @@ use crate::holder::stored_holder_id;
 use crate::messages::{ABILITY_NOT_GRANTABLE, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS, UNKNOWN_ABILITY};
 use crate::plain::{self, SECRET_LENGTH};
 use crate::settings::Settings;
-use crate::token::hash;
+use crate::token::SecretHash;
 use crate::{Ability, ApiToken, HasApiTokens};
 
 /// A token's name as its holder gives it: the framework's rules, so its messages are translated like the rest.
@@ -175,7 +175,7 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
                 holder_type,
                 holder_id,
                 name: name.clone(),
-                secret_hash: hash(&secret),
+                secret_hash: SecretHash::of(&secret),
                 issued_without_checksum: false,
                 abilities: Json(abilities.clone()),
                 expires_at,
