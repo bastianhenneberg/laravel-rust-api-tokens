@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.5.0 – Unreleased
+
+The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
+
+### Upgrading
+
+1. Upgrade the application to laravel-rust 0.3 first, as its `docs/upgrade.md` describes, and raise this dependency
+   to `0.5` in the same step: an application on 0.3 can't use a package built for 0.2, nor the other way round.
+2. Nothing changes in how you use the package. Its migrations take the framework's renamed `Transaction` and run
+   unchanged, under the names they had, so `laravel migrate` runs none of them again.
+
+### Changed
+
+- Requires laravel-rust 0.3 (and its `laravel-rust-cache` 0.3, for the lookup places the guard holds).
+- `crc` no longer comes with the framework, which brought it through sqlx; it is now one crate more in your tree.
+
+### Semver
+
+A minor release: the framework's types are part of the public API (the guard, the routes, the migrations), and they
+are those of laravel-rust 0.3. Every function of the package and its signature stay.
+
 ## 0.4.1 – 2026-12-09
 
 ### Documentation
