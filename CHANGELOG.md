@@ -20,6 +20,11 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 - Requires laravel-rust 0.3 (and its `laravel-rust-cache` 0.3, for the lookup places the guard holds).
 - `crc` no longer comes with the framework, which brought it through sqlx; it is now one crate more in your tree.
 
+### Documentation
+
+- The README says under Limitations that revoking stops every request after it, not one whose guard read the token a
+  moment before.
+
 ### Semver
 
 A minor release: the framework's types are part of the public API (the guard, the routes, the migrations), and they
