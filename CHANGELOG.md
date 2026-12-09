@@ -11,7 +11,7 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 ### Upgrading
 
 1. Upgrade the application to laravel-rust 0.3 first, as its `docs/upgrade.md` describes, and raise this dependency
-   to `0.5` in the same step: an application on 0.3 can't use a package built for 0.2, nor the other way round.
+   to `0.5` in the same step: the earlier releases of this package need laravel-rust 0.2.
 2. Nothing changes in how you use the package. Its migrations take the framework's renamed `Transaction` and run
    unchanged, under the names they had, so `laravel migrate` runs none of them again.
 
