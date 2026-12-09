@@ -2,6 +2,8 @@
 // `/settings`. Its helpers may `expect`: a failed setup should fail the test loudly...
 #![cfg(test)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use laravel::auth::{Auth, Authenticatable, Authenticate, RememberToken};
 use laravel::event::Event;
 use laravel::foundation::ApplicationBuilder;
@@ -45,6 +47,9 @@ pub struct User {
     pub is_admin: bool,
 }
 
+/// Whether the lookup of the user named `Slow` has begun.
+pub static SLOW_LOOKUP_BEGUN: AtomicBool = AtomicBool::new(false);
+
 impl HasApiTokens for User {
     type Key = i64;
 
@@ -53,9 +58,11 @@ impl HasApiTokens for User {
             return Ok(None);
         }
         let user = User::query().find(id).await?;
-        // A lookup that takes its time, for a client that goes away during it...
+        // A lookup that never ends, for a client that goes away during it: it says it has begun, so the test knows when
+        // the client holds its place...
         if user.as_ref().is_some_and(|user| user.name == "Slow") {
-            laravel::task::sleep(500.milliseconds()).await;
+            SLOW_LOOKUP_BEGUN.store(true, Ordering::SeqCst);
+            std::future::pending::<()>().await;
         }
 
         Ok(user)

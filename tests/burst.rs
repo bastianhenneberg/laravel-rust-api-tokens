@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use checksum::checksummed;
-use common::{User, token_for};
+use common::{SLOW_LOOKUP_BEGUN, User, token_for};
 use laravel::task;
 use laravel::testing::prelude::*;
 
@@ -147,13 +147,27 @@ async fn a_client_that_goes_away_during_its_lookup_leaves_its_place_free(app: Ap
     let slow = token_for(&User::named("Slow").await?, &[]).await?;
     let ada = token_for(&User::named("Ada").await?, &[]).await?;
 
-    let gone = task::timeout(100.milliseconds(), me(&app, &slow, [203, 0, 113, 10]))
-        .await
-        .unwrap_err();
-    assert!(gone.is::<task::TimedOut>());
-    task::sleep(100.milliseconds()).await;
+    // The client waits until its lookup has its place, then goes away...
+    {
+        let mut slow = std::pin::pin!(me(&app, &slow, [203, 0, 113, 10]));
+        while !SLOW_LOOKUP_BEGUN.load(Ordering::SeqCst) {
+            let waited = task::timeout(10.milliseconds(), slow.as_mut()).await;
+            assert!(waited.is_err(), "the slow lookup never ends");
+        }
+    }
 
-    // ...as does each lookup that ends...
+    // ...and its place comes back, however long the machine takes to give it back...
+    let mut status = me(&app, &ada, [203, 0, 113, 10]).await;
+    for _ in 0..500 {
+        if status != 429 {
+            break;
+        }
+        task::sleep(10.milliseconds()).await;
+        status = me(&app, &ada, [203, 0, 113, 10]).await;
+    }
+    assert_eq!(status, 200);
+
+    // ...as does each lookup that ends.
     assert_eq!(me(&app, &ada, [203, 0, 113, 10]).await, 200);
     assert_eq!(me(&app, &ada, [203, 0, 113, 10]).await, 200);
 
