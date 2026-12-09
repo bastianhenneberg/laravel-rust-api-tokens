@@ -19,6 +19,16 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 
 - Requires laravel-rust 0.3 (and its `laravel-rust-cache` 0.3, for the lookup places the guard holds).
 - `crc` no longer comes with the framework, which brought it through sqlx; it is now one crate more in your tree.
+- Failed tokens and lookups at once count an IPv6 client by its /64 instead of its single address: a provider hands
+  each client a whole /64 (RFC 4291, RFC 6177), so a guesser could take a fresh address for every 30 guesses. IPv4
+  addresses count as before.
+- The page command, the stored SHA-256 and its constant-time comparison come from `laravel-rust-support`, which all
+  Laravel for Rust packages share; `sha2`, `subtle` and `hex` are no longer direct dependencies. Nothing changes in
+  how tokens are stored: existing tokens keep working.
+- `laravel api-tokens:ui` and `assert_ui_current` keep their messages. Where they differ: a file the command can't
+  write, read or remove is an error line and exit code 1, as a missing component is, instead of failing the command;
+  a file where the command needs a folder is named as in the way, instead of failing with "Not a directory"; a page
+  reached through a symbolic link counts as outdated, as the command won't write through it.
 
 ### Documentation
 

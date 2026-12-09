@@ -296,6 +296,30 @@ async fn a_token_issued_with_a_checksum_is_refused_without_it_and_counts_as_a_fa
     Ok(())
 }
 
+/// One IPv6 client: a provider hands it a whole /64, so the addresses in it count together.
+#[laravel::test(app = common::create)]
+async fn an_ipv6_client_counts_by_its_64(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let token = token_for(&ada, &[]).await?;
+    for host in 0..30 {
+        let address = [0x2001, 0xdb8, 0, 1, 0, 0, 0, host];
+        assert_invalid_token(&app.get("/api/me").token(guess()).with_ip(address).await);
+    }
+
+    app.get("/api/me")
+        .token(&token)
+        .with_ip([0x2001, 0xdb8, 0, 1, 0xffff, 0, 0, 1])
+        .await
+        .assert_too_many_requests();
+    app.get("/api/me")
+        .token(&token)
+        .with_ip([0x2001, 0xdb8, 0, 2, 0, 0, 0, 1])
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn guessing_stops_after_thirty_failures_from_one_address(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;

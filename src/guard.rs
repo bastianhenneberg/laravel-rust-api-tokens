@@ -13,6 +13,7 @@ use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::task;
 use laravel_cache::rate_limit::Bucket;
+use laravel_rust_support::ClientKey;
 
 use crate::ability::EVERY_ABILITY;
 use crate::messages::{SEVERAL_TOKENS, TOKEN_IN_URL, UNAUTHENTICATED};
@@ -168,7 +169,7 @@ async fn authenticate_at<U: HasApiTokens>(
 
     // Failures count on their own, so over their limit nothing is looked up. A place among the lookups running at once
     // keeps guesses that arrive together from all being looked up before the first one fails...
-    let address = request.ip();
+    let address = ClientKey::from(request.ip());
     let failures = format!("api-tokens:{address}");
     let failure_limit = Limit::per_minute(FAILED_ATTEMPTS);
     rate_limit::check(&failures, failure_limit).await??;

@@ -4,8 +4,6 @@ use laravel::db::{self, Json};
 use laravel::model::model;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
-use sha2::{Digest, Sha256};
-use subtle::ConstantTimeEq;
 
 use crate::ability::EVERY_ABILITY;
 use crate::events::{RevokedToken, TokensRevoked};
@@ -165,7 +163,7 @@ impl ApiToken {
 
     /// Whether `secret` is this token's. How long the answer takes doesn't tell how much of a guess was right.
     pub(crate) fn has_secret(&self, secret: &str) -> bool {
-        self.secret_hash.0.as_bytes().ct_eq(hash(secret).0.as_bytes()).into()
+        laravel_rust_support::same_hash(&self.secret_hash.0, &hash(secret).0)
     }
 
     /// Notes that a client used the token, at most once a minute, so that reading doesn't write on every request.
@@ -201,7 +199,7 @@ impl std::fmt::Debug for SecretHash {
 
 /// How a secret is stored: SHA-256, in lowercase hex.
 pub(crate) fn hash(secret: &str) -> SecretHash {
-    SecretHash(hex::encode(Sha256::digest(secret)))
+    SecretHash(laravel_rust_support::sha256_hex(secret))
 }
 
 #[cfg(test)]
