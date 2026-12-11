@@ -175,6 +175,48 @@ async fn a_token_whose_holder_is_gone_or_barred_is_rejected(app: Application) ->
 }
 
 #[laravel::test(app = common::create)]
+async fn a_token_issued_before_its_holders_credentials_changed_is_rejected(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let before = token_for(&ada, &[]).await?;
+    app.get("/api/me").token(&before).await.assert_ok();
+
+    update!(ada {
+        credentials_changed_at: Some(laravel::now().timestamp())
+    })
+    .await?;
+    let after = token_for(&ada, &[]).await?;
+
+    assert_invalid_token(&invalid(&app, &before).await);
+    app.get("/api/me").token(&after).await.assert_ok();
+
+    Ok(())
+}
+
+// The column keeps microseconds, the clock nanoseconds: a token issued in the same moment as the change, such as in
+// the request that changed the password, must still work.
+#[laravel::test(app = common::create)]
+async fn a_token_issued_at_the_moment_the_credentials_changed_works(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let issued = ada.create_token("phone").await?;
+    let stored = ApiToken::query()
+        .find(issued.token.id)
+        .await?
+        .map(|token| token.created_at);
+
+    update!(ada {
+        credentials_changed_at: stored
+    })
+    .await?;
+
+    app.get("/api/me")
+        .token(issued.plain_text_token.expose())
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_token_of_another_kind_of_holder_with_the_same_id_is_rejected(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let robots = Robot::numbered(ada.id)

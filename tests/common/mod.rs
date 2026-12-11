@@ -12,6 +12,7 @@ use laravel::hash::{Password, PasswordHash};
 use laravel::inertia;
 use laravel::model::{self, Updated, create, model};
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 #[cfg(feature = "ui")]
 use laravel::view::Html;
 use laravel_rust_api_tokens::{
@@ -45,6 +46,8 @@ pub struct User {
     pub is_active: bool,
     #[default]
     pub is_admin: bool,
+    #[default]
+    pub credentials_changed_at: Option<Timestamp>,
 }
 
 /// Whether the lookup of the user named `Slow` has begun.
@@ -74,6 +77,10 @@ impl HasApiTokens for User {
 
     fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Ok(self.is_active))
+    }
+
+    fn tokens_valid_since(&self) -> impl Future<Output = laravel::Result<Option<Timestamp>>> + Send {
+        std::future::ready(Ok(self.credentials_changed_at))
     }
 
     fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {

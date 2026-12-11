@@ -136,6 +136,14 @@ impl HasApiTokens for User {
 
 Two answers are always yours, and a `User` without them doesn't compile: `may_use_tokens`, asked on every request, so a deactivated account's tokens stop at once; and `may_grant`, whether the user may give a token an ability, such as when they hold the permission it stands for. It is asked when a token is issued and again on every request the token makes, once for each of its abilities: a token keeps only the abilities its holder may still give, so taking a permission away takes it from the user's tokens at once. Keep it cheap, such as a lookup the request has already made; don't cache it across requests, or a right taken away lives on until the cache forgets it. When the answers come from one place, such as the user's permissions, answer them together in `grantable`, which gets the abilities in question at once and otherwise asks `may_grant` for each. A token always acts as its holder, with the holder's own rights.
 
+Set `tokens_valid_since` too, for any holder whose credentials can change: tokens issued before the moment it returns are refused on every request, such as all those from before the user's last new password. This is the security stamp of ASP.NET Identity, and RFC 9700 §4.14.2 asks the same of OAuth's refresh tokens after a password change. It holds however the tokens survived: an event listener that revokes them on a new password is a tidy-up, and misses whatever happened while it wasn't running, such as in a build of the application without it. A token issued at that very moment, such as right after the change in the same request, still works. The answer is `None` by default, which refuses no token for its age, so set it:
+
+```rust,ignore
+    async fn tokens_valid_since(&self) -> laravel::Result<Option<Timestamp>> {
+        Ok(self.credentials_changed_at) // written by the application when the password changes
+    }
+```
+
 Another kind of holder, such as a service account, returns a `holder_kind` of its own; its routes take its tokens through `ApiTokenGuard<ServiceAccount>`.
 
 ## 5. What only your application knows

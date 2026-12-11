@@ -312,6 +312,13 @@ async fn working<U: HasApiTokens>(
     if !token.is_held_by(&holder) || !holder.may_use_tokens().await? {
         return Ok(None);
     }
+    if holder
+        .tokens_valid_since()
+        .await?
+        .is_some_and(|since| token.created_at < since)
+    {
+        return Ok(None);
+    }
 
     Ok(Some(Authentication { token, holder }))
 }

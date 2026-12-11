@@ -141,6 +141,23 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// a deactivated account's tokens can't go on working because nobody thought of it.
     fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send;
 
+    /// The moment before which the holder's tokens no longer work, such as when its password last changed: a token
+    /// issued before it is refused on every request, as ASP.NET Identity's security stamp refuses a sign-in from before
+    /// the stamp changed. Asked on every request a token makes, so it holds however the token survived the change,
+    /// whether a listener that revokes tokens missed it or not. A token issued at that very moment still works.
+    ///
+    /// `None` by default, which refuses no token for its age. Set it for any holder whose credentials can change, from
+    /// a column the application writes when they do, and keep it cheap:
+    ///
+    /// ```ignore
+    /// async fn tokens_valid_since(&self) -> laravel::Result<Option<Timestamp>> {
+    ///     Ok(self.credentials_changed_at)
+    /// }
+    /// ```
+    fn tokens_valid_since(&self) -> impl Future<Output = laravel::Result<Option<Timestamp>>> + Send {
+        std::future::ready(Ok(None))
+    }
+
     /// Whether the holder may give a token `ability`, such as when they hold the permission it stands for. Asked when
     /// a token is issued and on every request it makes, once for each of its abilities: a token keeps only those its
     /// holder may still give, so a token never does more than its holder may now. Keep it cheap, and don't remember
