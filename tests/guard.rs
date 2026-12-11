@@ -146,6 +146,25 @@ async fn an_expired_token_is_rejected(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+// A token's `expires_at` is its first moment without worth, as a JWT's `exp` is (RFC 7519 §4.1.4).
+#[laravel::test(app = common::create)]
+async fn a_token_stops_working_at_the_moment_it_expires(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let issued = ada.create_token("phone").expires_in_days(1).await?;
+    let token = issued.plain_text_token.expose();
+
+    app.travel(23.hours().minutes(59).seconds(59));
+    app.get("/api/me").token(token).await.assert_ok();
+    assert!(!ApiToken::query().find_or_fail(issued.token.id).await?.is_expired());
+
+    app.travel(1.seconds());
+    assert_invalid_token(&invalid(&app, token).await);
+    assert!(ApiToken::query().find_or_fail(issued.token.id).await?.is_expired());
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_revoked_token_is_rejected(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;

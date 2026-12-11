@@ -96,10 +96,10 @@ impl ApiToken {
         Ok(works.then_some(token))
     }
 
-    /// Whether its time ran out.
+    /// Whether its time ran out: from the second of `expires_at` on, as a JWT's `exp` (RFC 7519 §4.1.4).
     #[must_use]
     pub fn is_expired(&self) -> bool {
-        self.expires_at.is_past()
+        !self.expires_at.is_future()
     }
 
     /// Whether `holder` holds it.

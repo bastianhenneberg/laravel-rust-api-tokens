@@ -150,6 +150,7 @@ async fn a_name_is_required_short_and_without_invisible_characters(_app: Applica
 
 #[laravel::test(app = common::create)]
 async fn a_holder_has_only_so_many_working_tokens(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
     let ada = User::named("Ada").await?;
     for name in ["one", "two", "three"] {
         ada.create_token(name).expires_in_days(1).await?;
@@ -158,8 +159,8 @@ async fn a_holder_has_only_so_many_working_tokens(app: Application) -> laravel::
     let fourth = ada.create_token("four").await;
     assert_eq!(refusal(fourth, "name").as_deref(), Some(TOO_MANY_TOKENS));
 
-    // Expired tokens open nothing and don't count...
-    app.travel(2.days());
+    // Expired tokens open nothing and don't count, from the moment they expire...
+    app.travel(1.days());
     ada.create_token("four").await?;
     // ...nor do another holder's.
     User::named("Bob").await?.create_token("bob's").await?;
