@@ -136,6 +136,14 @@ impl HasApiTokens for User {
 
 Zwei Antworten gibst immer du, ohne sie kompiliert ein `User` nicht: `may_use_tokens`, bei jeder Anfrage gefragt, damit die Tokens eines gesperrten Kontos sofort aufhören; und `may_grant`, ob der Benutzer einem Token eine Fähigkeit geben darf, etwa wenn er die Berechtigung hat, für die sie steht. Es wird beim Ausstellen gefragt und wieder bei jeder Anfrage des Tokens, einmal je Fähigkeit: Ein Token behält nur die Fähigkeiten, die sein Inhaber noch geben darf, nimmst du ihm also eine Berechtigung, verlieren seine Tokens sie sofort. Halte die Antwort billig, etwa mit einem Wert, den die Anfrage schon geladen hat; cache sie nicht über Anfragen hinweg, sonst lebt ein entzogenes Recht weiter, bis der Cache es vergisst. Kommen die Antworten aus einer Quelle, etwa den Berechtigungen des Benutzers, beantworte sie zusammen in `grantable`: Es bekommt die fraglichen Fähigkeiten auf einmal und fragt sonst `may_grant` für jede. Ein Token handelt immer als sein Inhaber, mit dessen eigenen Rechten.
 
+Setze auch `tokens_valid_since`, für jeden Inhaber, dessen Anmeldedaten sich ändern können: Tokens, die vor dem zurückgegebenen Zeitpunkt ausgestellt wurden, werden bei jeder Anfrage abgelehnt, etwa alle von vor dem letzten neuen Passwort. Das ist der Security Stamp von ASP.NET Identity, und RFC 9700 §4.14.2 verlangt dasselbe von den Refresh-Tokens in OAuth nach einem Passwortwechsel. Es hält, wie auch immer die Tokens den Wechsel überstanden haben: Ein Listener, der sie beim neuen Passwort widerruft, räumt nur auf und verpasst, was geschah, während er nicht lief, etwa in einem Bau der Anwendung ohne ihn. Ein Token aus genau diesem Moment, etwa direkt nach dem Wechsel in derselben Anfrage, funktioniert weiter. Die Vorgabe ist `None`, die kein Token wegen seines Alters ablehnt; setze sie also:
+
+```rust,ignore
+    async fn tokens_valid_since(&self) -> laravel::Result<Option<Timestamp>> {
+        Ok(self.credentials_changed_at) // von der Anwendung geschrieben, wenn sich das Passwort ändert
+    }
+```
+
 Eine andere Art Inhaber, etwa ein Dienstkonto, gibt ein eigenes `holder_kind` zurück; seine Routen nehmen seine Tokens über `ApiTokenGuard<ServiceAccount>` an.
 
 ## 5. Was nur deine Anwendung weiß
