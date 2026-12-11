@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - A token ends at the moment its `expires_at` comes, as a JWT's `exp` does (RFC 7519 §4.1.4): the guard refuses it
-  and `ApiToken::is_expired` says so from that second on. Until now it still worked in that very moment, while the
+  and `ApiToken::is_expired` says so from that moment on. Until now it still worked in that very moment, while the
   limit of working tokens no longer counted it.
 
 ## 0.5.1 – 2026-12-11
