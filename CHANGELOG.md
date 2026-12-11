@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.5.1 – 2026-12-11
+
+### Added
+
+- `HasApiTokens::tokens_valid_since`: the moment before which a holder's tokens no longer work, such as its last new
+  password. The guard refuses an older token on every request, however it survived the change. `None` by default,
+  which changes nothing until the application sets it; packages built on tokens, such as OAuth, can ask it too.
+
 ## 0.5.0 – 2026-12-09
 
 The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
