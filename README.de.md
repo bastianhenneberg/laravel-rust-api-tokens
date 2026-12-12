@@ -144,6 +144,8 @@ Setze auch `tokens_valid_since`, für jeden Inhaber, dessen Anmeldedaten sich ä
     }
 ```
 
+Speichere diesen Zeitpunkt mindestens so genau, wie das Paket `created_at` eines Tokens speichert: Auf ganze Sekunden gekürzt liegt er vor dem Wechsel, und ein Token, das in derselben Sekunde davor ausgestellt wurde, funktioniert weiter.
+
 Eine andere Art Inhaber, etwa ein Dienstkonto, gibt ein eigenes `holder_kind` zurück; seine Routen nehmen seine Tokens über `ApiTokenGuard<ServiceAccount>` an.
 
 ## 5. Was nur deine Anwendung weiß

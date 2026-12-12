@@ -144,6 +144,8 @@ Set `tokens_valid_since` too, for any holder whose credentials can change: token
     }
 ```
 
+Keep that moment at least as precisely as the package keeps a token's `created_at`: cut to whole seconds, it falls before the change, and a token issued earlier in the same second still works.
+
 Another kind of holder, such as a service account, returns a `holder_kind` of its own; its routes take its tokens through `ApiTokenGuard<ServiceAccount>`.
 
 ## 5. What only your application knows

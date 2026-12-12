@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Documentation
+
+- The README asks to keep the moment `tokens_valid_since` returns at least as precisely as a token's `created_at`:
+  cut to whole seconds, it lets through a token issued earlier in the same second.
+
 ## 0.5.2 – 2026-12-11
 
 ### Fixed
