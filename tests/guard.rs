@@ -339,6 +339,8 @@ async fn a_token_issued_without_checksum_works_without_one_when_the_application_
 async fn a_token_issued_with_a_checksum_is_refused_without_it_and_counts_as_a_failure(
     app: Application,
 ) -> laravel::Result<()> {
+    // The budget refills as time goes by: a slow run would get a try back before the last one.
+    app.freeze_time();
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
 
@@ -363,6 +365,8 @@ async fn a_token_issued_with_a_checksum_is_refused_without_it_and_counts_as_a_fa
 /// One IPv6 client: a provider hands it a whole /64, so the addresses in it count together.
 #[laravel::test(app = common::create)]
 async fn an_ipv6_client_counts_by_its_64(app: Application) -> laravel::Result<()> {
+    // The budget refills as time goes by: a slow run would get a try back before the last one.
+    app.freeze_time();
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
     for host in 0..30 {
@@ -386,6 +390,8 @@ async fn an_ipv6_client_counts_by_its_64(app: Application) -> laravel::Result<()
 
 #[laravel::test(app = common::create)]
 async fn guessing_stops_after_thirty_failures_from_one_address(app: Application) -> laravel::Result<()> {
+    // The budget refills as time goes by: a slow run would get a try back before the last one.
+    app.freeze_time();
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
     for _ in 0..30 {
@@ -451,6 +457,8 @@ async fn broken_tokens_dont_count_against_the_address(app: Application) -> larav
 
 #[laravel::test(app = common::create)]
 async fn the_limit_counts_in_the_applications_cache(app: Application) -> laravel::Result<()> {
+    // The budget refills as time goes by: a slow run would get a try back before the last one.
+    app.freeze_time();
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
     for _ in 0..30 {
