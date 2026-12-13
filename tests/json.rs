@@ -350,3 +350,34 @@ async fn a_holder_at_the_ceiling_is_told_once_an_hour(app: Application) -> larav
 
     Ok(())
 }
+
+// Each account is told of its own ceiling: one that reached it doesn't silence another.
+#[laravel::test(app = common::create)]
+async fn each_account_at_the_ceiling_is_told_of_its_own(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let events = event::fake();
+    let guess = async |user: &User| {
+        app.post("/settings/api-tokens")
+            .header(JSON.0, JSON.1)
+            .acting_as(user)
+            .json(json!({ "name": "phone", "current_password": "guess" }))
+            .await;
+    };
+
+    for _ in 0..60 {
+        guess(&ada).await;
+        guess(&bob).await;
+        app.travel(61.seconds());
+    }
+
+    let told: Vec<i64> = events
+        .dispatched::<IssuingLimitReached>()
+        .iter()
+        .map(|reached| reached.holder_id)
+        .collect();
+    assert_eq!(told.len(), 2);
+    assert!(told.contains(&ada.id) && told.contains(&bob.id));
+
+    Ok(())
+}
