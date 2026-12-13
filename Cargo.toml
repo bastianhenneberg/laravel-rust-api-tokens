@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-api-tokens"
-version = "0.6.2"
+version = "0.6.3"
 edition = "2024"
 rust-version = "1.99"
 description = "Personal API tokens for Laravel for Rust applications: bearer tokens with abilities and an expiry."
@@ -50,6 +50,10 @@ laravel_cache = { package = "laravel-rust-cache", version = "0.3.0", default-fea
 # The framework logs through tracing (MIT) and brings it along: a warning when a dropped request's place among the
 # token lookups can't be given back.
 tracing = "0.1"
+# Marks a refused try to issue a token on the invalid input it is, so the error handler can answer a JSON client with
+# `429` while a browser form gets the input back with its errors: anyhow's context keeps both types reachable. The
+# framework's own error type is built on it (MIT/Apache-2.0, dtolnay), so it is in every application's tree already.
+anyhow = "1"
 # CRC32 for the checksum at the end of every token, which lets secret scanners tell a token from random text without
 # asking anyone. mrhooray/crc (MIT/Apache-2.0), the common CRC crate with the standard's catalog of polynomials; std
 # has none. Since laravel-rust 0.3 it no longer comes with the framework (it came through sqlx), and is one crate more.
@@ -79,6 +83,9 @@ laravel-rust = { version = "0.3.0", default-features = false, features = [
     "database-mysql",
     "database-sqlite",
 ] }
+# The translations an application gives the package's messages (MIT, laravel-rust-localization): the refusal of a
+# try to issue a token reaches a German form in German, seconds and all, without code of the application's.
+laravel-rust-localization = { version = "0.5.3", default-features = false }
 serde_json = "1"
 # tower (MIT), axum's own: the boot's test sends a request through the router, as a server that boots late would.
 tower = { version = "0.5", features = ["util"] }

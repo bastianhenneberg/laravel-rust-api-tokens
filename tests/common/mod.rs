@@ -18,9 +18,10 @@ use laravel::validation::ValidRequest;
 use laravel::view::Html;
 use laravel_rust_api_tokens::tokens::TokenForm;
 use laravel_rust_api_tokens::{
-    Abilities, Ability, ApiTokenGuard, ApiTokensServiceProvider, CurrentToken, HasApiTokens, IssuingLimit,
+    Abilities, Ability, ApiTokenGuard, ApiTokensServiceProvider, CurrentToken, HasApiTokens, IssuingLimit, MESSAGES,
     RequireAbilities, USER,
 };
+use laravel_rust_localization::{LocalizationConfig, LocalizationExt as _};
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
@@ -153,6 +154,7 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
             #[cfg(feature = "ui")]
             providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new());
         })
+        .with_localization_config(translations)
         .with_events(|events, _| {
             // What the README tells an application to do: a new password ends every token.
             events.listen(async |event: Event<Updated<User>>| {
@@ -200,29 +202,7 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
             routing.web(|route| {
                 route.get("/login", login);
                 route.prefix("/settings").group(laravel_rust_api_tokens::routes);
-                // Forms of the application's own that issue tokens: one that confirms the password with the
-                // package's limit in front, one without it, and one for a resource, as an authorization server issues.
-                route.middleware(Authenticate).group(|route| {
-                    route
-                        .post(
-                            "/own-tokens/confirmed",
-                            async |auth: Auth<User>, input: ValidRequest<TokenForm>| {
-                                let (form, _) = input.into_parts();
-                                let me = auth.user().await?.ok_or_else(|| laravel::abort(401))?;
-                                Ok::<_, laravel::Error>(Json(me.create_token(form.name).await?.token))
-                            },
-                        )
-                        .middleware(IssuingLimit);
-                    route.post("/own-tokens", async |auth: Auth<User>| {
-                        let me = auth.user().await?.ok_or_else(|| laravel::abort(401))?;
-                        Ok::<_, laravel::Error>(Json(me.create_token("own").await?.token))
-                    });
-                    route.post("/own-tokens/resource", async |auth: Auth<User>| {
-                        let me = auth.user().await?.ok_or_else(|| laravel::abort(401))?;
-                        let issued = me.create_token("client").for_resource(RESOURCE).await?;
-                        Ok::<_, laravel::Error>(Json(issued.token))
-                    });
-                });
+                route.middleware(Authenticate).group(own_tokens);
                 route.put("/password", async |auth: Auth<User>, input: Valid<NewPassword>| {
                     auth.update_password(&input.password).await?;
                     Ok::<_, laravel::Error>("changed")
@@ -245,6 +225,44 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
             ("CACHE_STORE", "database"),
         ])
         .refresh_database()
+}
+
+/// Forms of the application's own that issue tokens: one that confirms the password with the package's limit in front,
+/// one without it, one that sets what 0.6.2 took for that limit's mark, and one for a resource, as an authorization
+/// server issues.
+fn own_tokens(route: &mut Router) {
+    route
+        .post(
+            "/own-tokens/confirmed",
+            async |auth: Auth<User>, input: ValidRequest<TokenForm>| {
+                let (form, _) = input.into_parts();
+                let me = auth.user().await?.ok_or_else(|| laravel::abort(401))?;
+                Ok::<_, laravel::Error>(Json(me.create_token(form.name).await?.token))
+            },
+        )
+        .middleware(IssuingLimit);
+    route.post("/own-tokens", async |auth: Auth<User>| {
+        let me = auth.user().await?.ok_or_else(|| laravel::abort(401))?;
+        Ok::<_, laravel::Error>(Json(me.create_token("own").await?.token))
+    });
+    route.post("/own-tokens/marked", async |auth: Auth<User>| {
+        laravel::context::add_hidden("api-tokens.issuing-counted", true);
+        let me = auth.user().await?.ok_or_else(|| laravel::abort(401))?;
+        Ok::<_, laravel::Error>(Json(me.create_token("marked").await?.token))
+    });
+    route.post("/own-tokens/resource", async |auth: Auth<User>| {
+        let me = auth.user().await?.ok_or_else(|| laravel::abort(401))?;
+        let issued = me.create_token("client").for_resource(RESOURCE).await?;
+        Ok::<_, laravel::Error>(Json(issued.token))
+    });
+}
+
+/// The package's messages translated as an application does, from `tests/lang`.
+fn translations(localization: &mut LocalizationConfig) {
+    localization.lang_path = "tests/lang".into();
+    for (name, template) in MESSAGES {
+        localization.add_validation_template(*name, *template);
+    }
 }
 
 /// Where `Authenticate` sends a guest's browser.

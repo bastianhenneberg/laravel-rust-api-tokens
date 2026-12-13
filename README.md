@@ -28,7 +28,7 @@ routing.api(|route| {
 - **Nothing to steal at rest, nothing to leak by accident.** Only a SHA-256 hash of the secret is stored, compared in constant time. The whole token, once issued, is a `PlainSecret`: no `Display`, no `Serialize`, and `[removed]` in debug output, so it shows only where your code calls `expose()`. Its secret is drawn from the operating system, and a system without randomness fails the request instead of crashing the server.
 - **As RFC 6750 asks.** The token comes in `Authorization: Bearer`, never in the URL. A rejected request gets `WWW-Authenticate` with the reason, and every rejected token looks the same from outside.
 - **Never more than its holder.** Every request asks again whether the holder may still give the token's abilities: take a right away from a user, and their tokens lose it with the next request.
-- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits and nothing more is looked up, also when the guesses arrive at once. Issuing a token asks for the password, 6 tries a minute for each account and over the hour 20 at once, then one more every three minutes, from whatever address and on whichever route of a request it is issued; a try that uses up the hour dispatches `IssuingLimitReached`, at most once an hour, so you can tell the user.
+- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits and nothing more is looked up, also when the guesses arrive at once. Issuing a token asks for the password, 6 tries a minute for each account and over the hour 20 at once, then one more every three minutes, from whatever address and on whichever route of a request it is issued; a try beyond them tells the user how many seconds to wait, next to the token's name in a form, and a try that uses up the hour dispatches `IssuingLimitReached`, at most once an hour, so you can tell the user.
 - **Pages with your application's look.** With the `ui` feature, an Inertia page where users issue and revoke their own tokens.
 
 ## Requirements
@@ -362,7 +362,7 @@ the same in each. A secret of its own, such as a code, is stored as `SecretHash:
 | DELETE | `/api-tokens/{api_token}` | back to the page | 204 |
 | DELETE | `/api-tokens` | back to the page | 204, every token of the user revoked |
 
-`POST` takes `name`, `abilities`, `expires_in_days` and `current_password`, at most 6 times a minute for each account and, over the hour, 20 times at once and then once every three minutes, then 429. A client that asks for JSON (`Accept: application/json`) always gets JSON. Errors come as 422 with the messages by field: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` and `LIFETIME_OUT_OF_RANGE`. Another user's token answers 404.
+`POST` takes `name`, `abilities`, `expires_in_days` and `current_password`, at most 6 times a minute for each account and, over the hour, 20 times at once and then once every three minutes. A try beyond that fails under `name` with `ISSUING_THROTTLED`, which says how many seconds to wait: the page shows it next to the name, and a JSON client gets it with 429 and `Retry-After`. A client that asks for JSON (`Accept: application/json`) always gets JSON. Errors come as 422 with the messages by field: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` and `LIFETIME_OUT_OF_RANGE`. Another user's token answers 404.
 
 ## Console
 
@@ -432,7 +432,11 @@ use laravel_rust_api_tokens::IssuingLimit;
 route.post("/settings/api-tokens", api_tokens::store).middleware(IssuingLimit);
 ```
 
-A token issued in a request without it, such as through laravel-rust-mcp-access, counts the same way when it is issued, after the password check. Issuing outside a request, in a job, a seeder, a console command or a test without a request, counts nothing, and neither does a token for a resource, whose issuer keeps its own limits.
+Every try counts, also one that fails at the password or at the input, such as a name that is too long. A token issued in a request without it, such as through laravel-rust-mcp-access, counts the same way when it is issued, each token on its own: a request that issues seven at once for one holder gets the seventh refused. A request that `IssuingLimit` counted issues as many as it likes. Issuing outside a request, in a job, a seeder, a console command or a test without a request, counts nothing, and neither does a token for a resource, whose issuer keeps its own limits.
+
+The tries count for the token's holder, not for whoever issues it. Whoever issues tokens for someone else, such as administrators for a service account, shares that holder's tries: six in a minute by one administrator keep the others from issuing for that account until the minute has passed.
+
+Beyond the limits, nothing of yours is needed: a form goes back with `ISSUING_THROTTLED` under `name`, which says how many seconds to wait ("1 second" with `ISSUING_THROTTLED_ONE_SECOND`), translated like the package's other messages, and a JSON client gets the same message with `429` and `Retry-After`. A form of yours shows it where it shows the errors of the token's name.
 
 ## Testing
 
@@ -446,7 +450,7 @@ app.get("/api/posts").token(&token).await.assert_ok();
 
 ## Translations
 
-The package's errors are English sentences. `MESSAGES` lists every one of them by a name with the package's prefix, such as `api_tokens_too_many_tokens`: translate them under `validation.<name>`, by these names, not by their text, so a reworded message keeps its translation. Your translations can take the list instead of a copy, and a test of yours notices a message an update adds. The German ones are in [README.de.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.de.md#übersetzungen).
+The package's errors are English sentences. `MESSAGES` lists every one of them by a name with the package's prefix, such as `api_tokens_too_many_tokens`: translate them under `validation.<name>`, by these names, not by their text, so a reworded message keeps its translation. Your translations can take the list instead of a copy, and a test of yours notices a message an update adds. A translation keeps a placeholder such as `:seconds`, which the message fills in. The German ones are in [README.de.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.de.md#übersetzungen).
 
 ## Updating
 

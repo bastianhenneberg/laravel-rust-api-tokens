@@ -28,7 +28,7 @@ routing.api(|route| {
 - **Nichts zu holen in der Datenbank, nichts, was aus Versehen durchsickert.** Gespeichert wird nur ein SHA-256-Hash des Geheimnisses, verglichen in konstanter Zeit. Das ganze Token ist nach dem Ausstellen ein `PlainSecret`: kein `Display`, kein `Serialize` und `[removed]` in der Debug-Ausgabe, es erscheint also nur dort, wo dein Code `expose()` aufruft. Sein Geheimnis kommt vom Betriebssystem, und ein System ohne Zufall lässt die Anfrage scheitern, statt den Server abstürzen zu lassen.
 - **Wie RFC 6750 es verlangt.** Das Token kommt im Header `Authorization: Bearer`, nie in der URL. Eine abgewiesene Anfrage bekommt `WWW-Authenticate` mit dem Grund, und jedes abgewiesene Token sieht von außen gleich aus.
 - **Nie mehr als sein Inhaber.** Jede Anfrage fragt neu, ob der Inhaber die Fähigkeiten des Tokens noch geben darf: Nimmst du einem Benutzer ein Recht, verlieren es seine Tokens mit der nächsten Anfrage.
-- **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse, und es wird nichts mehr nachgeschlagen, auch wenn die Versuche gleichzeitig kommen. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute je Konto und über die Stunde 20 auf einmal, danach einer alle drei Minuten, von welcher Adresse und über welche Route einer Anfrage auch immer; ein Versuch, der die Stunde aufbraucht, meldet `IssuingLimitReached`, höchstens einmal pro Stunde, damit du den Benutzer benachrichtigen kannst.
+- **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse, und es wird nichts mehr nachgeschlagen, auch wenn die Versuche gleichzeitig kommen. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute je Konto und über die Stunde 20 auf einmal, danach einer alle drei Minuten, von welcher Adresse und über welche Route einer Anfrage auch immer; ein Versuch darüber sagt dem Benutzer, wie viele Sekunden er warten muss, im Formular beim Namen des Tokens, und ein Versuch, der die Stunde aufbraucht, meldet `IssuingLimitReached`, höchstens einmal pro Stunde, damit du den Benutzer benachrichtigen kannst.
 - **Eine Seite im Aussehen deiner Anwendung.** Mit dem Feature `ui` eine Inertia-Seite, auf der Benutzer ihre eigenen Tokens ausstellen und widerrufen.
 
 ## Voraussetzungen
@@ -365,7 +365,7 @@ geprüft, das gleich lange braucht, egal wie viel eines Rateversuchs stimmte.
 | DELETE | `/api-tokens/{api_token}` | zurück zur Seite | 204 |
 | DELETE | `/api-tokens` | zurück zur Seite | 204, jedes Token des Benutzers widerrufen |
 
-`POST` nimmt `name`, `abilities`, `expires_in_days` und `current_password`, höchstens 6-mal pro Minute je Konto und über die Stunde 20-mal auf einmal, danach einmal alle drei Minuten, sonst 429. Ein Client, der JSON verlangt (`Accept: application/json`), bekommt immer JSON. Fehler kommen als 422 mit den Meldungen je Feld: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` und `LIFETIME_OUT_OF_RANGE`. Das Token eines anderen Benutzers antwortet mit 404.
+`POST` nimmt `name`, `abilities`, `expires_in_days` und `current_password`, höchstens 6-mal pro Minute je Konto und über die Stunde 20-mal auf einmal, danach einmal alle drei Minuten. Ein Versuch darüber scheitert unter `name` mit `ISSUING_THROTTLED`, das sagt, wie viele Sekunden zu warten sind: Die Seite zeigt es beim Namen, ein JSON-Client bekommt es mit 429 und `Retry-After`. Ein Client, der JSON verlangt (`Accept: application/json`), bekommt immer JSON. Fehler kommen als 422 mit den Meldungen je Feld: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` und `LIFETIME_OUT_OF_RANGE`. Das Token eines anderen Benutzers antwortet mit 404.
 
 ## Konsole
 
@@ -435,7 +435,11 @@ use laravel_rust_api_tokens::IssuingLimit;
 route.post("/settings/api-tokens", api_tokens::store).middleware(IssuingLimit);
 ```
 
-Ein Token, das eine Anfrage ohne sie ausstellt, etwa über laravel-rust-mcp-access, zählt genauso beim Ausstellen, nach der Passwortprüfung. Ausstellen außerhalb einer Anfrage, in einem Job, einem Seeder, einem Konsolenbefehl oder einem Test ohne Anfrage, zählt nicht, ebenso wenig ein Token für eine Ressource, deren Aussteller eigene Grenzen hat.
+Jeder Versuch zählt, auch einer, der am Passwort oder an der Eingabe scheitert, etwa an einem zu langen Namen. Ein Token, das eine Anfrage ohne sie ausstellt, etwa über laravel-rust-mcp-access, zählt genauso beim Ausstellen, jedes Token für sich: Eine Anfrage, die sieben auf einmal für einen Inhaber ausstellt, bekommt das siebte abgelehnt. Eine Anfrage, die `IssuingLimit` gezählt hat, stellt so viele aus, wie sie will. Ausstellen außerhalb einer Anfrage, in einem Job, einem Seeder, einem Konsolenbefehl oder einem Test ohne Anfrage, zählt nicht, ebenso wenig ein Token für eine Ressource, deren Aussteller eigene Grenzen hat.
+
+Die Versuche zählen beim Inhaber des Tokens, nicht bei dem, der es ausstellt. Wer Tokens für jemand anderen ausstellt, etwa Administratoren für ein Dienstkonto, teilt sich dessen Versuche: Sechs in einer Minute von einem Administrator halten die anderen davon ab, für dieses Konto auszustellen, bis die Minute vorbei ist.
+
+Über den Grenzen brauchst du nichts Eigenes: Ein Formular geht mit `ISSUING_THROTTLED` unter `name` zurück, das sagt, wie viele Sekunden zu warten sind („1 Sekunde“ mit `ISSUING_THROTTLED_ONE_SECOND`), übersetzt wie die anderen Meldungen des Pakets, und ein JSON-Client bekommt dieselbe Meldung mit `429` und `Retry-After`. Ein eigenes Formular zeigt sie dort, wo es die Fehler des Token-Namens zeigt.
 
 ## Testen
 
@@ -449,7 +453,7 @@ app.get("/api/posts").token(&token).await.assert_ok();
 
 ## Übersetzungen
 
-Die Fehler des Pakets sind englische Sätze. `MESSAGES` listet jeden davon unter einem Namen mit dem Präfix des Pakets, etwa `api_tokens_too_many_tokens`: Übersetze sie unter `validation.<name>` nach diesen Namen, nicht nach ihrem Text, dann behält eine umformulierte Meldung ihre Übersetzung. Deine Übersetzungen können die Liste übernehmen statt einer Kopie, und ein Test von dir bemerkt eine Meldung, die ein Update dazubringt. Für `lang/de/validation.json`:
+Die Fehler des Pakets sind englische Sätze. `MESSAGES` listet jeden davon unter einem Namen mit dem Präfix des Pakets, etwa `api_tokens_too_many_tokens`: Übersetze sie unter `validation.<name>` nach diesen Namen, nicht nach ihrem Text, dann behält eine umformulierte Meldung ihre Übersetzung. Deine Übersetzungen können die Liste übernehmen statt einer Kopie, und ein Test von dir bemerkt eine Meldung, die ein Update dazubringt. Eine Übersetzung behält Platzhalter wie `:seconds`, die die Meldung füllt. Für `lang/de/validation.json`:
 
 ```json
 {
@@ -458,6 +462,8 @@ Die Fehler des Pakets sind englische Sätze. `MESSAGES` listet jeden davon unter
     "api_tokens_several_tokens": "Schicke genau einen Authorization-Header.",
     "api_tokens_missing_ability": "Das Token darf das nicht.",
     "api_tokens_too_many_tokens": "Es gibt schon so viele Tokens wie erlaubt. Widerrufe zuerst eines.",
+    "api_tokens_issuing_throttled": "Zu viele Versuche, ein Token auszustellen. Bitte versuche es in :seconds Sekunden erneut.",
+    "api_tokens_issuing_throttled_one_second": "Zu viele Versuche, ein Token auszustellen. Bitte versuche es in 1 Sekunde erneut.",
     "api_tokens_unknown_ability": "Diese Fähigkeit gibt es nicht.",
     "api_tokens_ability_not_grantable": "Du darfst einem Token diese Fähigkeit nicht geben.",
     "api_tokens_lifetime_out_of_range": "Wähle eine Laufzeit, die die Anwendung erlaubt."

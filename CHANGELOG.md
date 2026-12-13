@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.3 – 2026-12-14
+
+A try to issue a token beyond the limits tells the user how long to wait, in a form as in JSON.
+
+### Upgrading
+
+1. Translate the two new messages, `api_tokens_issuing_throttled` and `api_tokens_issuing_throttled_one_second`, under
+   `validation.<name>`, keeping `:seconds` (README.de.md has the German ones). Untranslated, they come in English.
+2. A JSON client beyond the limits still gets `429` with `Retry-After`, now with the message and `errors.name` in the
+   body instead of "Too Many Attempts.", and without the `X-RateLimit-*` headers. A browser form gets `422` and goes
+   back with the message under `name`, where it got an error page with `429` before.
+
+### Fixed
+
+- A form that issues a token beyond the limits, the package's page as well as the application's own forms, goes back
+  with `ISSUING_THROTTLED` under `name`, which says how many seconds to wait, instead of a blank `429` page. A JSON
+  client gets the same message with `429` and `Retry-After`. The application writes no code for it; `anyhow`, which
+  the framework's errors are built on, marks the refusal for the JSON answer.
+- What tells the issuing that `IssuingLimit` counted the request is a value only the package reaches. Code of the
+  application or another package could set or remove the hidden context value it was before, and it went along into
+  every job dispatched from the request.
+- The documentation says that every try counts, also one that fails at the password or the input; that a request
+  without `IssuingLimit` counts each token it issues; and that the tries count for the token's holder, so whoever
+  issues for someone else shares that holder's tries.
+
 ## 0.6.2 – 2026-12-13
 
 Issuing a token in a request keeps to the limits of `POST /api-tokens`, also on the application's own routes.

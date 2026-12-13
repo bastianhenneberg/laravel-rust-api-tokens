@@ -60,8 +60,8 @@ pub use issuing_limit::IssuingLimit;
 pub use laravel_rust_support::PlainSecret;
 pub use menu::{MenuItem, menu};
 pub use messages::{
-    ABILITY_NOT_GRANTABLE, LIFETIME_OUT_OF_RANGE, MESSAGES, MISSING_ABILITY, SEVERAL_TOKENS, TOKEN_IN_URL,
-    TOO_MANY_TOKENS, UNAUTHENTICATED, UNKNOWN_ABILITY,
+    ABILITY_NOT_GRANTABLE, ISSUING_THROTTLED, ISSUING_THROTTLED_ONE_SECOND, LIFETIME_OUT_OF_RANGE, MESSAGES,
+    MISSING_ABILITY, SEVERAL_TOKENS, TOKEN_IN_URL, TOO_MANY_TOKENS, UNAUTHENTICATED, UNKNOWN_ABILITY,
 };
 pub use middleware::RequireAbilities;
 pub use switch::management;
@@ -188,6 +188,7 @@ impl ServiceProvider for ApiTokensServiceProvider {
         app.instance(self.settings.clone());
         app.instance(self.holders);
         (self.register_guard)(app);
+        issuing_limit::answer_json_clients_with_429(app.errors());
         app.schedule()
             .command("api-tokens:prune-expired")
             .daily_at(&self.settings.prune_at)
@@ -209,7 +210,7 @@ impl ServiceProvider for ApiTokensServiceProvider {
 /// ```
 ///
 /// Issuing a token asks for the user's password and is limited for each account by [`IssuingLimit`], counted before the
-/// password is checked.
+/// password is checked: beyond the limits, the form shows how many seconds to wait next to the token's name.
 pub fn routes(route: &mut Router) {
     route
         .middleware((switch::while_switched_on(), Authenticate))

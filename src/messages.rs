@@ -17,6 +17,11 @@ laravel_rust_support::messages! {
     UNKNOWN_ABILITY = "This ability doesn't exist.";
     /// The error under `abilities` for one the holder may not give a token.
     ABILITY_NOT_GRANTABLE = "You may not give a token this ability.";
+    /// The error under `name` after too many tries to issue a token, with the seconds until the next one for
+    /// `:seconds`. A JSON client gets it with `429` and `Retry-After`.
+    ISSUING_THROTTLED = "Too many tries to issue a token. Please try again in :seconds seconds.";
+    /// [`ISSUING_THROTTLED`] when one second is left.
+    ISSUING_THROTTLED_ONE_SECOND = "Too many tries to issue a token. Please try again in 1 second.";
     /// The error under `expires_in_days` when it is 0 or more than the application allows.
     LIFETIME_OUT_OF_RANGE = "Choose a lifetime the application allows.";
 }

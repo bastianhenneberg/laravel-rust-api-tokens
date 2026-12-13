@@ -37,8 +37,9 @@ struct TokenName {
 /// characters, line separators or characters that show as blank ("The :attribute field can't contain control or
 /// invisible characters.") or with [`TOO_MANY_TOKENS`], [`UNKNOWN_ABILITY`] or [`ABILITY_NOT_GRANTABLE`] under
 /// `abilities`, [`LIFETIME_OUT_OF_RANGE`] under `expires_in_days` or `expires_in_minutes`, or when the token can't be
-/// stored. In a request it counts toward the limits of [`IssuingLimit`](crate::IssuingLimit) and fails with `429`
-/// beyond them, unless that middleware counted the request already or the token is for a resource.
+/// stored. In a request it counts toward the limits of [`IssuingLimit`](crate::IssuingLimit), also when it fails
+/// otherwise, and beyond them fails under `name` with [`ISSUING_THROTTLED`](crate::ISSUING_THROTTLED), unless that
+/// middleware counted the request already or the token is for a resource.
 #[derive(Debug)]
 #[must_use = "a token is issued only when awaited"]
 pub struct PendingToken<'a, H> {

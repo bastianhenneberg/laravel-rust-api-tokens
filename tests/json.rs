@@ -1,6 +1,7 @@
 //! The routes with which a signed-in user looks after their tokens, as a client that asks for JSON uses them, with
 //! or without the `ui` feature, the `management` switch in front of them, and a guest's browser; and the limit on
-//! issuing tokens, which holds wherever a request issues one, also on the application's own routes.
+//! issuing tokens, which holds wherever a request issues one, also on the application's own routes, and what a browser
+//! form and a JSON client get beyond it.
 
 mod common;
 
@@ -12,6 +13,12 @@ use laravel_rust_api_tokens::{ABILITY_NOT_GRANTABLE, ApiToken, HasApiTokens, man
 use serde_json::json;
 
 const JSON: (&str, &str) = ("accept", "application/json");
+
+const INERTIA: [(&str, &str); 3] = [
+    ("x-inertia", "true"),
+    ("x-requested-with", "XMLHttpRequest"),
+    ("accept", "text/html, application/xhtml+xml"),
+];
 
 #[laravel::test(app = common::create)]
 async fn a_guest_gets_no_tokens_and_makes_none(app: Application) -> laravel::Result<()> {
@@ -498,6 +505,145 @@ async fn issuing_outside_a_request_counts_nothing(_app: Application) -> laravel:
     }
 
     assert_eq!(ApiToken::query().count().await?, 25);
+
+    Ok(())
+}
+
+/// Uses up the minute of `user`'s tries on the package's route, with wrong passwords.
+async fn use_up_the_minute(app: &Application, user: &User) {
+    for _ in 0..6 {
+        app.post("/settings/api-tokens")
+            .header(JSON.0, JSON.1)
+            .acting_as(user)
+            .json(json!({ "name": "phone", "current_password": "guess" }))
+            .await
+            .assert_unprocessable();
+    }
+}
+
+#[laravel::test(app = common::create)]
+async fn a_form_beyond_the_limit_goes_back_with_the_wait_under_the_name(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    use_up_the_minute(&app, &ada).await;
+
+    let mut form = app
+        .post("/settings/api-tokens")
+        .acting_as(&ada)
+        .from("/settings/api-tokens");
+    for (name, value) in INERTIA {
+        form = form.header(name, value);
+    }
+    form.form([("name", "phone"), ("current_password", PASSWORD)])
+        .await
+        .assert_redirect_back_with_errors(&["name"])
+        .assert_header_missing("retry-after")
+        .assert_invalid_messages(&[(
+            "name",
+            "Too many tries to issue a token. Please try again in 10 seconds.",
+        )]);
+    assert_eq!(ApiToken::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_form_of_the_application_shows_the_wait_in_the_users_language(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    use_up_the_minute(&app, &ada).await;
+
+    for (language, message) in [
+        ("en", "Too many tries to issue a token. Please try again in 10 seconds."),
+        (
+            "de",
+            "Zu viele Versuche, ein Token auszustellen. Bitte versuche es in 10 Sekunden erneut.",
+        ),
+    ] {
+        let mut form = app.post("/own-tokens").acting_as(&ada).from("/profile");
+        for (name, value) in INERTIA {
+            form = form.header(name, value);
+        }
+        form.header("accept-language", language)
+            .await
+            .assert_redirect_back_with_errors(&["name"])
+            .assert_invalid_messages(&[("name", message)]);
+    }
+    assert_eq!(ApiToken::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_last_second_is_said_in_the_singular(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    use_up_the_minute(&app, &ada).await;
+    app.travel(9.seconds());
+
+    for (language, message) in [
+        ("en", "Too many tries to issue a token. Please try again in 1 second."),
+        (
+            "de",
+            "Zu viele Versuche, ein Token auszustellen. Bitte versuche es in 1 Sekunde erneut.",
+        ),
+    ] {
+        app.post("/own-tokens")
+            .acting_as(&ada)
+            .from("/profile")
+            .header("accept-language", language)
+            .await
+            .assert_invalid_messages(&[("name", message)]);
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_json_client_beyond_the_limit_gets_429_with_the_wait(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    use_up_the_minute(&app, &ada).await;
+
+    for (route, language, message) in [
+        (
+            "/settings/api-tokens",
+            "en",
+            "Too many tries to issue a token. Please try again in 10 seconds.",
+        ),
+        (
+            "/own-tokens",
+            "de",
+            "Zu viele Versuche, ein Token auszustellen. Bitte versuche es in 10 Sekunden erneut.",
+        ),
+    ] {
+        app.post(route)
+            .header(JSON.0, JSON.1)
+            .header("accept-language", language)
+            .acting_as(&ada)
+            .json(json!({ "name": "phone", "current_password": PASSWORD }))
+            .await
+            .assert_too_many_requests()
+            .assert_header("retry-after", "10")
+            .assert_json_path("message", message)
+            .assert_json_path("errors.name", [message]);
+    }
+    assert_eq!(ApiToken::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_mark_set_by_the_application_doesnt_stop_the_counting(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    use_up_the_minute(&app, &ada).await;
+
+    app.post("/own-tokens/marked")
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .await
+        .assert_too_many_requests();
+    assert_eq!(ApiToken::query().count().await?, 0);
 
     Ok(())
 }
