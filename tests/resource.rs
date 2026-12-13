@@ -53,7 +53,7 @@ async fn a_token_bound_to_a_resource_opens_that_resource_alone(app: Application)
         .await
         .assert_ok()
         .assert_see("Ada");
-    // The guard of the application's other routes refuses it as any token that doesn't work...
+    // The guard of the application's other routes refuses it as any token that doesn't work.
     app.get("/api/me")
         .token(&bound)
         .await
@@ -61,7 +61,7 @@ async fn a_token_bound_to_a_resource_opens_that_resource_alone(app: Application)
         .assert_header("www-authenticate", r#"Bearer error="invalid_token""#);
     app.get("/api/posts").token(&bound).await.assert_unauthorized();
 
-    // ...and so does the resource a token bound to another one.
+    // And so does the resource a token bound to another one.
     let elsewhere = ada
         .create_token("agent")
         .for_resource("https://example.com/api/resource/")
@@ -107,7 +107,7 @@ async fn a_token_is_found_by_its_plain_text_only_while_it_works(app: Application
     let found = laravel_rust_api_tokens::ApiToken::find_token(&plain).await?;
     assert_eq!(found.map(|token| token.id), Some(issued.token.id));
 
-    // A changed secret keeps its shape but isn't the token; a cut one has no checksum...
+    // A changed secret keeps its shape but isn't the token; a cut one has no checksum.
     let mut wrong = plain.clone();
     let last = wrong.len() - 10;
     wrong.replace_range(last..=last, if &plain[last..=last] == "A" { "B" } else { "A" });

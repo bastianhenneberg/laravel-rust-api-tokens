@@ -24,11 +24,11 @@ routing.api(|route| {
 ```
 
 - **Every token expires.** 90 days unless the holder picks another lifetime, at most 365. There are no tokens that never expire.
-- **Recognisable when leaked.** Tokens look like `lrt_42_<secret><checksum>`: a prefix of your choice, so secret scanners know whose token they found, and a CRC32 checksum, so they tell a real token from look-alikes without asking you.
-- **Nothing to steal at rest, nothing to leak by accident.** Only a SHA-256 hash of the secret is stored, compared in constant time. The whole token, once issued, is a `PlainTextToken`: no `Display`, no `Serialize`, and `[redacted]` in debug output, so it shows only where your code calls `expose()`.
+- **Recognizable when leaked.** Tokens look like `lrt_42_<secret><checksum>`: a prefix of your choice, so secret scanners know whose token they found, and a CRC32 checksum, so they tell a real token from look-alikes without asking you.
+- **Nothing to steal at rest, nothing to leak by accident.** Only a SHA-256 hash of the secret is stored, compared in constant time. The whole token, once issued, is a `PlainSecret`: no `Display`, no `Serialize`, and `[removed]` in debug output, so it shows only where your code calls `expose()`. Its secret is drawn from the operating system, and a system without randomness fails the request instead of crashing the server.
 - **As RFC 6750 asks.** The token comes in `Authorization: Bearer`, never in the URL. A rejected request gets `WWW-Authenticate` with the reason, and every rejected token looks the same from outside.
 - **Never more than its holder.** Every request asks again whether the holder may still give the token's abilities: take a right away from a user, and their tokens lose it with the next request.
-- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits and nothing more is looked up, also when the guesses arrive at once. Issuing a token asks for the password, 6 attempts a minute.
+- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits and nothing more is looked up, also when the guesses arrive at once. Issuing a token asks for the password, 6 tries a minute and 20 an hour for each account, from whatever address; the try that uses up the hour dispatches `IssuingLimitReached`, so you can tell the user.
 - **Pages with your application's look.** With the `ui` feature, an Inertia page where users issue and revoke their own tokens.
 
 ## Requirements
@@ -211,7 +211,7 @@ For many holders at once there are two functions, each with one query however ma
 
 Each holder is one value the query binds, and databases limit how many a query may bind (65 535 on PostgreSQL). Give tens of thousands of holders in parts; more at once fail with the database's error and change nothing.
 
-```rust
+```rust,ignore
 use laravel_rust_api_tokens::token_use_of;
 
 let used = token_use_of(&accounts).await?;
@@ -256,6 +256,8 @@ import { ApiTokensUi } from '@/vendor/api-tokens/ui';
 ```
 
 `DataTable` takes `ApiTokensTableProps` from the same file. The page also needs `react` 19 and `@inertiajs/react` 3.
+
+The page reads the types of its props from `@/wayfinder/pages`, which [laravel-rust-wayfinder](https://github.com/bastianhenneberg/laravel-rust-wayfinder) writes: register its `WayfinderServiceProvider` and run `laravel wayfinder:generate` after `laravel api-tokens:ui`. A token issued before its holder's credentials changed shows as expired, as the guard refuses it.
 
 A new token is shown once, from `flash.api_token` (`name`, `plain_text_token`), until the user says they have it. After a change the package flashes a toast, `flash.toast`, whose `message` is a key of its wording, such as `api-tokens.created`; the wording of the toasts alone is in `@/vendor/api-tokens/toasts`, small enough to load with every page.
 
@@ -333,11 +335,20 @@ the ways that revoke several tokens delete them by query and tell them only thro
 `forget_token_holder` dispatches `TokenHolderDeleted` with the holder's kind and key after its `TokensRevoked`, also for
 a holder that had no tokens, so what is built on tokens and outlives them goes with the holder.
 
+`IssuingLimitReached` names the holder whose 20 tries an hour to issue a token, password and all, are used up: someone
+with their session may be guessing their password. It comes once an hour at most; a listener tells the user, such as by
+mail, and may name the session's address from its request. The tries count by account before the password is checked,
+on purpose: guesses from many addresses still stop at 20 an hour. The price is that whoever holds a session of the
+account can use up its hour, and the user then issues no token until it has passed; the session itself, and everything
+else, keeps working.
+
 ## Building on tokens
 
 A package or application that keeps something per token holder names the holder with `Holder`: its kind and its key
-as tokens store them, written `user:5`. `Holder::of(&user)` takes it from any `HasApiTokens`, `"user:5".parse()` reads
-it back, and it serializes as that text. The MCP access, OAuth and audit packages take this one type, so a holder means
+as tokens store them, written `user:5`. `Holder::of(&user)` takes it from any `HasApiTokens`, `token.holder()` from a
+token, `"user:5".parse()` reads it back, and it serializes and deserializes as that text, such as in a session.
+`holder.find::<User>()` looks the holder up again, and only finds one that says it is of that kind with that key.
+`revoke_tokens_held_by(&holder)` revokes its tokens. The MCP access, OAuth and audit packages take this one type, so a holder means
 the same in each. A secret of its own, such as a code, is stored as `SecretHash::of(&secret)`, a column type like
 `ApiToken`'s, and checked with `matches`, which takes as long however much of a guess was right.
 
@@ -350,7 +361,7 @@ the same in each. A secret of its own, such as a code, is stored as `SecretHash:
 | DELETE | `/api-tokens/{api_token}` | back to the page | 204 |
 | DELETE | `/api-tokens` | back to the page | 204, every token of the user revoked |
 
-`POST` takes `name`, `abilities`, `expires_in_days` and `current_password`. A client that asks for JSON (`Accept: application/json`) always gets JSON. Errors come as 422 with the messages by field: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` and `LIFETIME_OUT_OF_RANGE`. Another user's token answers 404.
+`POST` takes `name`, `abilities`, `expires_in_days` and `current_password`, at most 6 times a minute and 20 times an hour for each account, then 429. A client that asks for JSON (`Accept: application/json`) always gets JSON. Errors come as 422 with the messages by field: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` and `LIFETIME_OUT_OF_RANGE`. Another user's token answers 404.
 
 ## Console
 
@@ -424,11 +435,11 @@ app.get("/api/posts").token(&token).await.assert_ok();
 
 ## Translations
 
-The package's errors are English sentences, which [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) translates by their text. `MESSAGES` lists every one of them by a name with the package's prefix, such as `api_tokens_too_many_tokens`, so your translations can take the list instead of a copy, and a test of yours notices a message an update adds. The German ones are in [README.de.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.de.md#übersetzungen).
+The package's errors are English sentences. `MESSAGES` lists every one of them by a name with the package's prefix, such as `api_tokens_too_many_tokens`: translate them under `validation.<name>`, by these names, not by their text, so a reworded message keeps its translation. Your translations can take the list instead of a copy, and a test of yours notices a message an update adds. The German ones are in [README.de.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/README.de.md#übersetzungen).
 
 ## Updating
 
-After `cargo update`, run `laravel api-tokens:ui` with `ui`, so the page in `resources/js` matches the new version; `assert_ui_current` fails until you do.
+After `cargo update`, run `laravel api-tokens:ui` with `ui`, so the page in `resources/js` matches the new version; `assert_ui_current` fails until you do. A new minor version can change what your code uses: the [CHANGELOG](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/CHANGELOG.md) says under **Upgrading** what to do.
 
 ## Limitations
 

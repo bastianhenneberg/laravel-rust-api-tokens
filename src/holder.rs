@@ -6,7 +6,7 @@ use std::str::FromStr;
 
 use laravel::db::{self, col};
 use laravel::time::Timestamp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::events::{RevokedToken, TokenHolderDeleted, TokensRevoked};
 use crate::{Ability, ApiToken, PendingToken};
@@ -257,8 +257,10 @@ pub fn stored_holder_id(holder: &impl HasApiTokens) -> laravel::Result<i64> {
 
 /// A holder of tokens as the packages built on this one name it, `<kind>:<id>` such as `user:5`: user 5 and service
 /// account 5 are two holders. The MCP access, OAuth and audit packages take this one type.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
-#[serde(into = "String")]
+///
+/// It is written and read as `<kind>:<id>`, in JSON and in a session too.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(into = "String", try_from = "String")]
 pub struct Holder {
     /// The kind it is stored as, such as [`USER`].
     pub kind: String,
@@ -281,6 +283,29 @@ impl Holder {
     pub fn of<H: HasApiTokens>(holder: &H) -> laravel::Result<Self> {
         Ok(Self::new(holder.holder_kind(), stored_holder_id(holder)?))
     }
+
+    /// The holder of type `H` this names, if there still is one: asked of
+    /// [`find_token_holder`](HasApiTokens::find_token_holder), and only when the one found says it is of this kind
+    /// with this key. `None` for a key that doesn't fit `H`'s.
+    ///
+    /// ```ignore
+    /// let Some(user) = token.holder().find::<User>().await? else {
+    ///     return Ok(None);
+    /// };
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// When the application's [`find_token_holder`](HasApiTokens::find_token_holder) fails.
+    pub async fn find<H: HasApiTokens>(&self) -> laravel::Result<Option<H>> {
+        let Ok(key) = H::Key::try_from(self.id) else {
+            return Ok(None);
+        };
+
+        Ok(H::find_token_holder(&self.kind, key)
+            .await?
+            .filter(|holder| holder.holder_kind() == self.kind && holder.token_holder_id() == key))
+    }
 }
 
 impl fmt::Display for Holder {
@@ -292,6 +317,14 @@ impl fmt::Display for Holder {
 impl From<Holder> for String {
     fn from(holder: Holder) -> Self {
         holder.to_string()
+    }
+}
+
+impl TryFrom<String> for Holder {
+    type Error = InvalidHolder;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
     }
 }
 
@@ -404,15 +437,15 @@ pub async fn revoke_tokens_of<H: HasApiTokens>(holders: &[H]) -> laravel::Result
     revoke_where(held_by_any(&stored)).await
 }
 
-/// Revokes every token of the holder of `kind` with key `id`. Returns how many there were.
+/// Revokes every token of `holder`. Returns how many there were.
 ///
 /// For a page that names holders by kind and key, such as one that looks after the tokens of every kind of holder.
 ///
 /// # Errors
 ///
 /// When the tokens can't be deleted.
-pub async fn revoke_tokens_held_by(kind: &str, id: i64) -> laravel::Result<u64> {
-    revoke_where(ApiToken::holder_type.eq(kind) & ApiToken::holder_id.eq(id)).await
+pub async fn revoke_tokens_held_by(holder: &Holder) -> laravel::Result<u64> {
+    revoke_where(ApiToken::holder_type.eq(holder.kind.as_str()) & ApiToken::holder_id.eq(holder.id)).await
 }
 
 /// Deletes the tokens `selected` names in one transaction, and dispatches [`TokensRevoked`] for each holder that had
@@ -509,8 +542,13 @@ mod tests {
         assert_eq!(holder, Holder::new("service_account", 5));
         assert_eq!(holder.to_string(), "service_account:5");
         assert_eq!(serde_json::to_value(&holder).expect("json"), "service_account:5");
+        assert_eq!(
+            serde_json::from_str::<Holder>("\"service_account:5\"").expect("json"),
+            holder
+        );
         for text in ["user", "user:five", ":5", "us\u{0}er:5"] {
             assert_eq!(text.parse::<Holder>(), Err(InvalidHolder), "{text:?}");
+            assert!(serde_json::from_value::<Holder>(text.into()).is_err(), "{text:?}");
         }
     }
 }

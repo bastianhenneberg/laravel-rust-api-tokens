@@ -1,5 +1,5 @@
 // A test application with users, the guard on `/api`, a login page, and the package's routes under
-// `/settings`. Its helpers may `expect`: a failed setup should fail the test loudly...
+// `/settings`. Its helpers may `expect`: a failed setup should fail the test loudly.
 #![cfg(test)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,7 +62,7 @@ impl HasApiTokens for User {
         }
         let user = User::query().find(id).await?;
         // A lookup that never ends, for a client that goes away during it: it says it has begun, so the test knows when
-        // the client holds its place...
+        // the client holds its place.
         if user.as_ref().is_some_and(|user| user.name == "Slow") {
             SLOW_LOOKUP_BEGUN.store(true, Ordering::SeqCst);
             std::future::pending::<()>().await;
@@ -88,7 +88,7 @@ impl HasApiTokens for User {
     }
 
     // Answers together, as from permissions loaded once, and carelessly: with everything Ada may give, not only what
-    // was asked. Every test runs through it, so none passes if the package took more than was asked...
+    // was asked. Every test runs through it, so none passes if the package took more than was asked.
     fn grantable(&self, _abilities: Vec<Ability>) -> impl Future<Output = laravel::Result<Vec<Ability>>> + Send {
         let mut everything = vec![WRITE_POSTS, READ_POSTS, DELETE_POSTS];
         if self.is_admin {
@@ -147,6 +147,8 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
         })
         .with_providers(move |providers| {
             providers.add(provider);
+            #[cfg(feature = "ui")]
+            providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new());
         })
         .with_events(|events, _| {
             // What the README tells an application to do: a new password ends every token.
@@ -159,7 +161,7 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
         })
         .with_routing(|routing, _| {
             routing.api(|route| {
-                // A route that is a resource of its own, as an MCP endpoint is to an authorization server...
+                // A route that is a resource of its own, as an MCP endpoint is to an authorization server.
                 route.get(
                     "/resource",
                     async |request: Request| match laravel_rust_api_tokens::authenticate_for::<User>(&request, RESOURCE)
@@ -213,7 +215,7 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
             ("DB_CONNECTION", "postgres"),
             ("MAIL_MAILER", "log"),
             ("SESSION_DRIVER", "memory"),
-            // The limits count in each test's own database, as with the cache store `laravel new --rust` sets up...
+            // The limits count in each test's own database, as with the cache store `laravel new --rust` sets up.
             ("CACHE_STORE", "database"),
         ])
         .refresh_database()

@@ -6,9 +6,11 @@ use std::pin::Pin;
 
 use laravel::auth::Authenticatable;
 use laravel::prelude::*;
+#[cfg(feature = "ui")]
+use laravel::time::Timestamp;
 
 use crate::settings::Settings;
-use crate::{Ability, HasApiTokens};
+use crate::{Ability, HasApiTokens, Holder};
 
 type Boxed<'a, T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send + 'a>>;
 
@@ -18,6 +20,8 @@ pub(crate) struct Acting {
     kind: &'static str,
     id: i64,
     grantable: Grantable,
+    #[cfg(feature = "ui")]
+    tokens_valid_since: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone)]
@@ -35,7 +39,16 @@ impl Acting {
             kind,
             id,
             grantable: Grantable::Everything,
+            #[cfg(feature = "ui")]
+            tokens_valid_since: None,
         }
+    }
+
+    /// Whether a token issued at `created_at` no longer works because the holder's credentials changed after it, as
+    /// [`tokens_valid_since`](HasApiTokens::tokens_valid_since) says.
+    #[cfg(feature = "ui")]
+    pub(crate) fn refuses_tokens_issued_at(&self, created_at: Timestamp) -> bool {
+        self.tokens_valid_since.is_some_and(|since| created_at < since)
     }
 
     /// Whether the holder may give a token `ability`.
@@ -76,6 +89,7 @@ impl HasApiTokens for Acting {
 #[derive(Clone, Copy)]
 pub(crate) struct Holders {
     pub(crate) signed_in: for<'a> fn(&'a Request) -> Boxed<'a, Option<Acting>>,
+    pub(crate) signed_in_holder: for<'a> fn(&'a Request) -> Boxed<'a, Option<Holder>>,
     pub(crate) kind_exists: fn(String, i64) -> Boxed<'static, Option<&'static str>>,
 }
 
@@ -89,6 +103,7 @@ impl Holders {
     pub(crate) fn of<U: HasApiTokens + Authenticatable>() -> Self {
         Self {
             signed_in: |request| Box::pin(signed_in::<U>(request)),
+            signed_in_holder: |request| Box::pin(signed_in_holder::<U>(request)),
             kind_exists: |kind, id| Box::pin(existing::<U>(kind, id)),
         }
     }
@@ -111,17 +126,23 @@ async fn signed_in<U: HasApiTokens + Authenticatable>(request: &Request) -> lara
         kind: user.holder_kind(),
         id: crate::stored_holder_id(&user)?,
         grantable: Grantable::Only(grantable),
+        #[cfg(feature = "ui")]
+        tokens_valid_since: user.tokens_valid_since().await?,
     }))
+}
+
+/// Who the signed-in user of the request is as a holder, without asking what they may give.
+async fn signed_in_holder<U: HasApiTokens + Authenticatable>(request: &Request) -> laravel::Result<Option<Holder>> {
+    match request.user::<U>().await? {
+        Some(user) => Ok(Some(Holder::of(&user)?)),
+        None => Ok(None),
+    }
 }
 
 /// The kind of the holder stored as `kind` under `id`, when there is one.
 async fn existing<U: HasApiTokens>(kind: String, id: i64) -> laravel::Result<Option<&'static str>> {
-    let Ok(key) = U::Key::try_from(id) else {
-        return Ok(None);
-    };
-
-    Ok(U::find_token_holder(&kind, key)
+    Ok(Holder::new(kind, id)
+        .find::<U>()
         .await?
-        .filter(|holder| holder.holder_kind() == kind && holder.token_holder_id() == key)
         .map(|holder| holder.holder_kind()))
 }

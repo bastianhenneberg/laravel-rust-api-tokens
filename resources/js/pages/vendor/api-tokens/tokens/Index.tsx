@@ -16,6 +16,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { type ApiTokenAbility, type ApiTokenRow, type PageProps } from '@/wayfinder/pages';
 
 import {
     ConfirmDialog,
@@ -28,50 +29,27 @@ import {
 import { useTranslation } from '../../../../vendor/api-tokens/i18n';
 import { type ApiTokensTableColumn, useDataTable } from '../../../../vendor/api-tokens/ui';
 
-/** An ability a token may be given, as the application declares it; only those the user may give. */
-interface Ability {
-    name: string;
-    label: string;
-    preselected: boolean;
-}
-
-interface Token {
-    id: number;
-    name: string;
-    abilities: { name: string; label: string | null }[];
-    created_at: string;
-    last_used_at: string | null;
-    expires_at: string;
-    expired: boolean;
-    /** Where to revoke it. */
-    revoke: string;
-}
-
-interface IndexProps {
-    tokens: Token[];
-    abilities: Ability[];
-    /** The lifetimes offered, in days. */
-    lifetimes: number[];
-    /** The lifetime chosen unless the user picks another. */
-    lifetime: number;
-    store: string;
-    revoke_all: string;
-}
-
 /** The new token, which the page flashes as `api_token` after making it. */
 interface Shown {
     name: string;
     plain_text_token: string;
 }
 
-export default function Index({ tokens, abilities, lifetimes, lifetime, store, revoke_all }: IndexProps) {
+export default function Index({
+    tokens,
+    abilities,
+    lifetimes,
+    lifetime,
+    store,
+    revoke_all,
+}: PageProps<'vendor/api-tokens/tokens/Index'>) {
     const { t } = useTranslation();
     const page = usePage() as { url: string; flash?: { api_token?: Shown } };
     const [creating, setCreating] = useState(false);
     const [revokingAll, setRevokingAll] = useState(false);
     const [processing, setProcessing] = useState(false);
-    const [seen, setSeen] = useState<Token[]>();
-    // Shown on the page its creation led to, until its holder says they have it...
+    const [seen, setSeen] = useState<ApiTokenRow[]>();
+    // Shown on the page its creation led to, until its holder says they have it.
     const shown = seen !== tokens ? page.flash?.api_token : undefined;
     const title = t('api-tokens.title');
 
@@ -147,14 +125,14 @@ export default function Index({ tokens, abilities, lifetimes, lifetime, store, r
     );
 }
 
-function TokenList({ tokens }: { tokens: Token[] }) {
+function TokenList({ tokens }: { tokens: ApiTokenRow[] }) {
     const DataTable = useDataTable();
     const { t, label, locale } = useTranslation();
-    const [revoking, setRevoking] = useState<Token | null>(null);
+    const [revoking, setRevoking] = useState<ApiTokenRow | null>(null);
     const [processing, setProcessing] = useState(false);
     const date = (at: string) => new Date(at).toLocaleDateString(locale);
 
-    const columns: ApiTokensTableColumn<Token>[] = [
+    const columns: ApiTokensTableColumn<ApiTokenRow>[] = [
         {
             id: 'name',
             header: t('api-tokens.columns.name'),
@@ -257,7 +235,7 @@ function CreateDialog({
     open,
     onClose,
 }: {
-    abilities: Ability[];
+    abilities: ApiTokenAbility[];
     lifetimes: number[];
     lifetime: number;
     store: string;

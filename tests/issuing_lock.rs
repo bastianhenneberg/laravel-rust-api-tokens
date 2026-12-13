@@ -112,7 +112,7 @@ async fn the_lock_is_one_per_holder_by_kind_and_key(_app: Application) -> larave
     ada.create_token("two").await?;
     robot.create_token("one").await?;
 
-    // The test runs in a transaction of its own, so the locks its tokens took are still held...
+    // The test runs in a transaction of its own, so the locks its tokens took are still held.
     let held = db::query!(
         "SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted \
          AND ((classid::bigint << 32) | objid::bigint) IN \

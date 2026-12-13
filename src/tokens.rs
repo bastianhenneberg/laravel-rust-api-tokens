@@ -14,15 +14,17 @@
 )]
 
 use laravel::hash::Password;
-use laravel::http::NoContent;
 use laravel::http::header::CACHE_CONTROL;
+use laravel::http::{Middleware, Next, NoContent};
 #[cfg(feature = "ui")]
-use laravel::inertia::{self, props};
+use laravel::inertia;
 use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
 use laravel::validation::ValidRequest;
 use serde::Serialize;
 
 use crate::acting::{Acting, Holders};
+use crate::events::IssuingLimitReached;
 use crate::{ApiToken, HasApiTokens};
 
 /// A new token as the form or a JSON client sends it. The password proves that whoever asks is the user: a token
@@ -42,6 +44,40 @@ pub struct TokenForm {
     /// The user's password.
     #[validate(required, current_password)]
     pub current_password: Password,
+}
+
+/// How often a user may try to issue a token, each try with their password: counted by account, wherever the tries
+/// come from, so a thief of the session guesses no faster by changing addresses (OWASP ASVS 6.3.1).
+const ISSUING_PER_MINUTE: Limit = Limit::per_minute(6);
+
+/// The ceiling over the minutes, far below ASVS's 100 an hour. Reaching it dispatches [`IssuingLimitReached`].
+const ISSUING_PER_HOUR: Limit = Limit::per_hour(20);
+
+/// Counts each try to issue a token before its password is checked, so tries that arrive together can't all slip
+/// through while the first is still hashing.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct IssuingLimit;
+
+impl Middleware for IssuingLimit {
+    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        let holders = *laravel::resolve::<Holders>().await?;
+        let Some(holder) = (holders.signed_in_holder)(&request).await? else {
+            return Err(laravel::abort(401));
+        };
+
+        rate_limit::attempt(&format!("api-tokens:issue-minute:{holder}"), ISSUING_PER_MINUTE).await??;
+        let hour = rate_limit::attempt(&format!("api-tokens:issue-hour:{holder}"), ISSUING_PER_HOUR).await??;
+        if hour.remaining() == 0 {
+            IssuingLimitReached {
+                holder_type: holder.kind,
+                holder_id: holder.id,
+            }
+            .dispatch()
+            .await?;
+        }
+
+        Ok(next.run(request).await)
+    }
 }
 
 /// The signed-in user, as the package acts for them.
@@ -92,67 +128,91 @@ pub async fn index(request: Request) -> laravel::Result<Response> {
     Ok(Json(tokens).into_response())
 }
 
+/// The token page: the signed-in user's tokens and what a new one may get.
+#[cfg(feature = "ui")]
+#[derive(laravel_rust_wayfinder::Page)]
+#[page("vendor/api-tokens/tokens/Index")]
+struct TokensPage {
+    /// The user's tokens, newest first.
+    tokens: Vec<Row>,
+    /// The abilities a token may be given, as the application declares them: only those the user may give.
+    abilities: Vec<crate::Ability>,
+    /// The lifetimes offered, in days.
+    lifetimes: Vec<u16>,
+    /// The lifetime chosen unless the user picks another.
+    lifetime: u16,
+    /// Where a new token is issued.
+    store: String,
+    /// Where every token is revoked.
+    revoke_all: String,
+}
+
 /// The page, kept out of every cache: right after issuing it holds the new token's `plain_text_token`.
 #[cfg(feature = "ui")]
 async fn page(user: &Acting, tokens: Vec<ApiToken>) -> laravel::Result<Response> {
     let settings = laravel::resolve::<crate::settings::Settings>().await?;
     let mut rows = Vec::with_capacity(tokens.len());
     for token in tokens {
-        rows.push(Row::new(token, &settings.abilities)?);
+        rows.push(Row::new(token, user, &settings.abilities)?);
     }
-    let abilities: Vec<&crate::Ability> = settings
-        .abilities
-        .iter()
-        .filter(|ability| user.may_give(ability.name()))
-        .collect();
+    let page = TokensPage {
+        tokens: rows,
+        abilities: settings
+            .abilities
+            .iter()
+            .copied()
+            .filter(|ability| user.may_give(ability.name()))
+            .collect(),
+        lifetimes: settings.offered_lifetimes(),
+        lifetime: settings.lifetime_days,
+        store: route!(store)?,
+        revoke_all: route!(destroy_all)?,
+    };
 
-    Ok(inertia::render(
-        "vendor/api-tokens/tokens/Index",
-        props! {
-            tokens => rows,
-            abilities => abilities,
-            lifetimes => settings.offered_lifetimes(),
-            lifetime => settings.lifetime_days,
-            store => route!(store)?,
-            revoke_all => route!(destroy_all)?,
-        },
-    )
-    .into_response()
-    .with_header(CACHE_CONTROL, "no-store"))
+    Ok(page.render().into_response().with_header(CACHE_CONTROL, "no-store"))
 }
 
 /// A token as the page lists it.
 #[cfg(feature = "ui")]
 #[derive(Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ApiTokenRow"))]
 struct Row {
     id: i64,
     name: String,
-    abilities: Vec<Labelled>,
+    abilities: Vec<Labeled>,
+    #[cfg_attr(feature = "typescript", ts(as = "String"))]
     created_at: laravel::time::Timestamp,
+    #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
     last_used_at: Option<laravel::time::Timestamp>,
+    #[cfg_attr(feature = "typescript", ts(as = "String"))]
     expires_at: laravel::time::Timestamp,
+    /// Whether it no longer works because its time ran out, or because its holder's credentials changed after it was
+    /// issued.
     expired: bool,
+    /// Where to revoke it.
     revoke: String,
 }
 
+/// One of a token's abilities, with the label the application declares it with; `None` for one it no longer does.
 #[cfg(feature = "ui")]
 #[derive(Serialize)]
-struct Labelled {
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ApiTokenAbilityLabel"))]
+struct Labeled {
     name: String,
     label: Option<&'static str>,
 }
 
 #[cfg(feature = "ui")]
 impl Row {
-    fn new(token: ApiToken, declared: &crate::Abilities) -> laravel::Result<Self> {
+    fn new(token: ApiToken, user: &Acting, declared: &crate::Abilities) -> laravel::Result<Self> {
         Ok(Self {
             revoke: route!(destroy, &token)?,
-            expired: token.is_expired(),
+            expired: token.is_expired() || user.refuses_tokens_issued_at(token.created_at),
             abilities: token
                 .abilities
                 .0
                 .iter()
-                .map(|name| Labelled {
+                .map(|name| Labeled {
                     label: declared.find(name).map(crate::Ability::label),
                     name: name.clone(),
                 })

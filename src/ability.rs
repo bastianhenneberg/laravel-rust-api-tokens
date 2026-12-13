@@ -24,6 +24,7 @@ pub(crate) const EVERY_ABILITY: &str = "*";
 ///
 /// Two abilities are the same when their names are, whatever their labels say: the name is what a token stores.
 #[derive(Debug, Clone, Copy, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ApiTokenAbility"))]
 pub struct Ability {
     pub(crate) name: &'static str,
     pub(crate) label: &'static str,
@@ -175,12 +176,12 @@ mod tests {
         use std::collections::HashSet;
 
         let read = Ability::new("posts:read", "Read posts");
-        let relabelled = Ability::new("posts:read", "Read the posts").preselected();
+        let relabeled = Ability::new("posts:read", "Read the posts").preselected();
         let write = Ability::new("posts:write", "Write posts");
 
-        assert_eq!(read, relabelled);
+        assert_eq!(read, relabeled);
         assert_ne!(read, write);
-        assert_eq!(HashSet::from([read, relabelled, write]).len(), 2);
+        assert_eq!(HashSet::from([read, relabeled, write]).len(), 2);
     }
 
     #[test]

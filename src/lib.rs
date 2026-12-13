@@ -10,8 +10,9 @@
 //! abilities, always expires, and can be revoked at any time. Requests send it in `Authorization: Bearer`; routes
 //! take it through [`ApiTokenGuard`] and [`RequireAbilities`], and answer as RFC 6750 asks.
 //!
-//! Tokens look like `lrt_42_<40 letters and digits><6 checksum characters>`, so secret scanners recognise a leaked
+//! Tokens look like `lrt_42_<40 letters and digits><6 checksum characters>`, so secret scanners recognize a leaked
 //! one, and only a SHA-256 hash of the secret is stored.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
     missing_docs,
     missing_debug_implementations,
@@ -43,7 +44,6 @@ use std::time::Duration;
 use laravel::auth::{Authenticatable, Authenticate};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
-use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 pub use ability::{Abilities, Ability};
@@ -54,7 +54,8 @@ pub use holder::{
     HasApiTokens, Holder, InvalidHolder, TokenUse, USER, revoke_tokens_held_by, revoke_tokens_of, stored_holder_id,
     token_use_of,
 };
-pub use issue::{NewAccessToken, PendingToken, PlainTextToken};
+pub use issue::{NewAccessToken, PendingToken};
+pub use laravel_rust_support::PlainSecret;
 pub use menu::{MenuItem, menu};
 pub use messages::{
     ABILITY_NOT_GRANTABLE, LIFETIME_OUT_OF_RANGE, MESSAGES, MISSING_ABILITY, SEVERAL_TOKENS, TOKEN_IN_URL,
@@ -205,7 +206,9 @@ impl ServiceProvider for ApiTokensServiceProvider {
 /// route.prefix("/settings").group(laravel_rust_api_tokens::routes);
 /// ```
 ///
-/// Issuing a token asks for the user's password and is limited to 6 attempts a minute.
+/// Issuing a token asks for the user's password and is limited to 6 tries a minute and 20 an hour for each account,
+/// counted before the password is checked; the try that uses the hour up dispatches
+/// [`IssuingLimitReached`](events::IssuingLimitReached), for the application to tell the user.
 pub fn routes(route: &mut Router) {
     route
         .middleware((switch::while_switched_on(), Authenticate))
@@ -213,7 +216,7 @@ pub fn routes(route: &mut Router) {
             route.get("/api-tokens", tokens::index);
             route
                 .post("/api-tokens", tokens::store)
-                .middleware(Throttle::per_minute(6).bucket("api-tokens"));
+                .middleware(tokens::IssuingLimit);
             route.delete("/api-tokens", tokens::destroy_all);
             route.delete("/api-tokens/{api_token}", tokens::destroy);
         });
@@ -233,3 +236,7 @@ pub(crate) async fn delete_expired_for_longer_than(age: Duration) -> laravel::Re
 
     ApiToken::query().filter(ApiToken::expires_at.lt(before)).delete().await
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

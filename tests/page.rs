@@ -12,6 +12,21 @@ use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens, assert_ui_current};
 use serde_json::json;
 
+/// The TypeScript the page reads its props from, as `wayfinder:generate` writes it into an application: checked in at
+/// `resources/js/wayfinder`, so the page is type-checked here. `API_TOKENS_BLESS=1` writes it anew.
+#[laravel::test(app = common::create)]
+async fn the_types_of_the_page_are_current(app: Application) -> laravel::Result<()> {
+    let command = if std::env::var_os("API_TOKENS_BLESS").is_some() {
+        "wayfinder:generate"
+    } else {
+        "wayfinder:generate --check"
+    };
+
+    app.command(command).await.assert_successful();
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn the_page_lists_the_users_tokens_and_what_a_new_one_may_get(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
@@ -43,7 +58,7 @@ async fn the_page_lists_the_users_tokens_and_what_a_new_one_may_get(app: Applica
             href.ends_with(&format!("/settings/api-tokens/{}", phone.id))
         })
         .missing("tokens.0.secret_hash")
-        // Only what Ada may give: not the administrator's ability...
+        // Only what Ada may give: not the administrator's ability.
         .equals(
             "abilities",
             json!([
@@ -55,6 +70,30 @@ async fn the_page_lists_the_users_tokens_and_what_a_new_one_may_get(app: Applica
         .equals("lifetime", 90)
         .satisfies("store", |href: String| href.ends_with("/settings/api-tokens"))
         .satisfies("revoke_all", |href: String| href.ends_with("/settings/api-tokens"));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_token_from_before_the_credentials_changed_shows_as_expired(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    ada.create_token("before").await?;
+    app.travel(1.minute());
+    update!(ada {
+        credentials_changed_at: Some(laravel::now().timestamp())
+    })
+    .await?;
+    app.travel(1.minute());
+    ada.create_token("after").await?;
+
+    app.get("/settings/api-tokens")
+        .acting_as(&ada)
+        .await
+        .assert_inertia()
+        .equals("tokens.0.name", "after")
+        .equals("tokens.0.expired", false)
+        .equals("tokens.1.name", "before")
+        .equals("tokens.1.expired", true);
 
     Ok(())
 }

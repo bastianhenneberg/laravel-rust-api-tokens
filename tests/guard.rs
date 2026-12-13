@@ -48,7 +48,7 @@ async fn a_request_without_a_token_is_asked_for_one(app: Application) -> laravel
         .assert_header("www-authenticate", "Bearer")
         .assert_json(json!({ "message": UNAUTHENTICATED }));
 
-    // Also a browser, which an API sends no login page...
+    // Also a browser, which an API sends no login page.
     app.get("/api/me")
         .header("accept", "text/html")
         .await
@@ -108,7 +108,7 @@ async fn a_token_with_a_wrong_secret_or_an_unknown_id_is_rejected(app: Applicati
     let issued = ada.create_token("phone").await?;
     let other = ada.create_token("laptop").await?;
     let id = issued.token.id.to_string();
-    // Another token's secret behind this token's id, with a checksum that fits: only the stored hash tells...
+    // Another token's secret behind this token's id, with a checksum that fits: only the stored hash tells.
     let wrong_secret = checksummed("test", &id, secret_of(other.plain_text_token.expose()));
     let unknown_id = checksummed("test", "999999", secret_of(issued.plain_text_token.expose()));
 
@@ -282,7 +282,7 @@ async fn a_token_of_an_earlier_prefix_still_works(app: Application) -> laravel::
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
     let id = token.split('_').nth(1).unwrap_or_default();
-    // The same secret, issued under another prefix: only its checksum differs...
+    // The same secret, issued under another prefix: only its checksum differs.
     let earlier = checksummed("old", id, secret_of(&token));
 
     app.get("/api/me").token(&earlier).await.assert_ok();
@@ -410,7 +410,7 @@ async fn guessing_stops_after_thirty_failures_from_one_address(app: Application)
         .await
         .assert_ok();
 
-    // One attempt comes back every two seconds...
+    // One attempt comes back every two seconds.
     app.travel(1.seconds());
     app.get("/api/me")
         .token(&token)
@@ -546,11 +546,11 @@ async fn the_secret_hash_never_leaves_the_server(app: Application) -> laravel::R
 
     response.assert_ok();
     assert!(response.json().get("secret_hash").is_none());
-    // Nor does a log line that prints the token...
+    // Nor does a log line that prints the token.
     let stored = ApiToken::query()
         .find_or_fail(response.json()["id"].as_i64().unwrap_or_default())
         .await?;
-    assert!(format!("{stored:?}").contains("secret_hash: SecretHash([redacted])"));
+    assert!(format!("{stored:?}").contains("secret_hash: SecretHash([removed])"));
 
     Ok(())
 }
@@ -609,7 +609,7 @@ async fn a_request_with_two_authorization_headers_is_refused(_app: Application) 
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
 
-    // A proxy in front may read the other one: neither order lets the request in...
+    // A proxy in front may read the other one: neither order lets the request in.
     for [first, second] in [[token.as_str(), "test_1_wrong"], ["test_1_wrong", token.as_str()]] {
         let request = laravel::axum::http::Request::get("/api/me")
             .header("authorization", format!("Bearer {first}"))
@@ -633,7 +633,7 @@ struct LooksForToken;
 #[job]
 impl LooksForToken {
     async fn handle(self) -> laravel::Result<()> {
-        JOB_SAW_TOKEN.store(current_token().await?.is_some(), Ordering::SeqCst);
+        JOB_SAW_TOKEN.store(current_token().await.is_some(), Ordering::SeqCst);
         Ok(())
     }
 }
@@ -654,7 +654,7 @@ async fn the_token_belongs_to_its_request_alone_not_to_the_jobs_it_dispatches(
         .token
         .id;
 
-    assert_eq!(current_token().await?.map(|token| token.id), Some(id));
+    assert_eq!(current_token().await.map(|token| token.id), Some(id));
     assert_eq!(laravel::context::get::<i64>("api_token_id"), Some(id));
     LooksForToken.dispatch_sync().await?;
     assert!(!JOB_SAW_TOKEN.load(Ordering::SeqCst));
@@ -669,7 +669,7 @@ async fn a_token_id_written_into_the_context_lets_nothing_in(_app: Application) 
 
     laravel::context::add("api_token_id", issued.token.id);
 
-    assert!(current_token().await?.is_none());
+    assert!(current_token().await.is_none());
 
     Ok(())
 }

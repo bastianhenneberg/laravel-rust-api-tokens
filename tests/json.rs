@@ -4,8 +4,9 @@
 mod common;
 
 use common::{ADMINISTER, PASSWORD, READ_POSTS, User, token_for};
-use laravel::feature;
 use laravel::testing::prelude::*;
+use laravel::{event, feature};
+use laravel_rust_api_tokens::events::IssuingLimitReached;
 use laravel_rust_api_tokens::{ABILITY_NOT_GRANTABLE, ApiToken, HasApiTokens, management};
 use serde_json::json;
 
@@ -165,6 +166,59 @@ async fn issuing_and_password_guesses_are_throttled(app: Application) -> laravel
 }
 
 #[laravel::test(app = common::create)]
+async fn an_account_tries_issuing_at_most_twenty_times_an_hour_from_any_address(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let events = event::fake();
+    let guess = async |address: u8| {
+        app.post("/settings/api-tokens")
+            .header(JSON.0, JSON.1)
+            .acting_as(&ada)
+            .with_ip([203, 0, 113, address])
+            .json(json!({ "name": "phone", "current_password": "guess" }))
+            .await
+            .status()
+            .as_u16()
+    };
+
+    // Six a minute from ever new addresses; the hour gives one try back every three minutes, so the 21st is the last.
+    let mut tries = 0_u8;
+    while tries < 18 {
+        assert_eq!(guess(tries).await, 422);
+        tries += 1;
+        if tries.is_multiple_of(6) {
+            app.travel(61.seconds());
+        }
+    }
+    assert_eq!((guess(18).await, guess(19).await), (422, 422));
+    assert!(events.dispatched::<IssuingLimitReached>().is_empty());
+    assert_eq!(guess(20).await, 422);
+
+    app.post("/settings/api-tokens")
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .with_ip([198, 51, 100, 1])
+        .json(json!({ "name": "phone", "current_password": PASSWORD }))
+        .await
+        .assert_too_many_requests();
+    let told = events.dispatched::<IssuingLimitReached>();
+    assert_eq!(told.len(), 1);
+    assert_eq!((told[0].holder_type.as_str(), told[0].holder_id), ("user", ada.id));
+    assert_eq!(ApiToken::query().count().await?, 0);
+
+    let bob = User::named("Bob").await?;
+    app.post("/settings/api-tokens")
+        .header(JSON.0, JSON.1)
+        .acting_as(&bob)
+        .json(json!({ "name": "phone", "current_password": PASSWORD }))
+        .await
+        .assert_created();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_user_revokes_one_of_their_tokens_but_not_anothers(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let bob = User::named("Bob").await?;
@@ -231,7 +285,7 @@ async fn switched_off_the_routes_are_missing_and_no_token_signs_anyone_in(app: A
         .await
         .assert_not_found();
     assert_eq!(laravel_rust_api_tokens::menu().await?, Vec::new());
-    // The check still runs and turns every token away, and notes none as used: a switch never lets a request through...
+    // The check still runs and turns every token away, and notes none as used: a switch never lets a request through.
     app.get("/api/me")
         .token(issued.plain_text_token.expose())
         .await

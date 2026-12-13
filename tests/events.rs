@@ -9,7 +9,7 @@ use laravel::event::{self, Event};
 use laravel::model::Deleted;
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::events::{TokenHolderDeleted, TokenIssued, TokensRevoked};
-use laravel_rust_api_tokens::{ApiToken, HasApiTokens, prune_expired, revoke_tokens_held_by, revoke_tokens_of};
+use laravel_rust_api_tokens::{ApiToken, HasApiTokens, Holder, prune_expired, revoke_tokens_held_by, revoke_tokens_of};
 use robot::Robot;
 
 fn revoked(events: &event::EventFake) -> Vec<(String, i64, Vec<String>)> {
@@ -75,7 +75,7 @@ async fn every_way_of_revoking_tells_the_tokens_of_each_holder(_app: Application
     phone.revoke().await?;
     ada.revoke_tokens().await?;
     ada.revoke_tokens().await?;
-    revoke_tokens_held_by("robot", robot.0.cast_signed()).await?;
+    revoke_tokens_held_by(&Holder::new("robot", robot.0.cast_signed())).await?;
     revoke_tokens_of(std::slice::from_ref(&bob)).await?;
 
     assert_eq!(

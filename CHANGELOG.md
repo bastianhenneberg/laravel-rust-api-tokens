@@ -4,19 +4,71 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.6.0 – 2026-12-13
+
+The plain token, the menu item and the messages come from laravel-rust-support, a holder can be looked up and kept in
+a session, the page's props are typed in Rust, and issuing a token has a ceiling for each account.
+
+### Upgrading
+
+1. Raise this dependency to `0.6`. Packages built on it raise with it: laravel-rust-mcp-access 0.9 and
+   laravel-rust-oauth 0.6.
+2. `PlainTextToken` is gone: `NewAccessToken::plain_text_token` is a `laravel_rust_api_tokens::PlainSecret` (the one of
+   laravel-rust-support), with the same `expose()`. Its debug output, and `SecretHash`'s, says `[removed]` instead of
+   `[redacted]`.
+3. `current_token()` returns the `Option<ApiToken>` itself, as it can't fail: drop the `?`.
+4. `revoke_tokens_held_by` takes a `&Holder`: `revoke_tokens_held_by(&Holder::new(kind, id))`.
+5. `MenuItem` is laravel-rust-support's, re-exported here: it has the same fields, but is made with `MenuItem::new`.
+6. Translate the messages under `validation.<name>`, by the names in `MESSAGES` such as `api_tokens_too_many_tokens`,
+   no longer by their English text (README, Translations).
+7. With `ui`, the application needs laravel-rust-wayfinder 0.3 with its `WayfinderServiceProvider`: the page imports
+   its props from `@/wayfinder/pages`. Run `laravel api-tokens:ui`, then `laravel wayfinder:generate`.
+8. `POST /api-tokens` allows 20 tries an hour for each account besides the 6 a minute; listen to
+   `events::IssuingLimitReached` to tell the user.
+
+### Added
+
+- `Holder::find::<H>()` looks a holder up again, only one that says it is of that kind with that key; the guard and
+  the console go through it. `ApiToken::holder()` names a token's holder. `Holder` deserializes from `<kind>:<id>`,
+  with the checks of `parse`.
+- `events::IssuingLimitReached`, dispatched once an hour at most when a holder has used up their 20 tries an hour to
+  issue a token, for the application to tell them.
+- The feature `typescript`: the TypeScript of the page's types through ts-rs, `ApiTokenRow`, `ApiTokenAbilityLabel`
+  and `ApiTokenAbility`. `ui` brings it.
+
+### Changed
+
+- `POST /api-tokens` counts each try by account before the password is checked: 6 a minute, as before, and now at
+  most 20 an hour, from whatever address, where before only the minute was limited. Whoever holds a session of the
+  account can use up its hour on purpose, and the user then issues no token until it has passed: the price of stopping
+  guesses from many addresses, which only a count by account does.
+- The token page shows a token issued before its holder's credentials changed as expired, as the guard refuses it.
+- The page's props are a struct deriving laravel-rust-wayfinder's `Page`, and the page reads them from what
+  `wayfinder:generate` writes instead of declaring them itself. The props sent are the same.
+- A token's secret is drawn with laravel-rust-support's `random_token`: a system without randomness fails the request
+  with an error instead of panicking.
+- A misshapen choice on the provider, such as a prefix with capitals, stops the boot with an error whose text only the
+  log and the console show. A client of a router that boots at its first request got the text as the message of its
+  `500` even without debug mode; it gets `Server Error` now.
+- `PlainSecret`, `MenuItem` and the messages macro come from laravel-rust-support, where the other packages take
+  them from too.
+- The page's dialog that asks before revoking is an `alertdialog` for assistive technology, and on a low window its
+  fields scroll while its buttons stay in sight. The language of a locale such as `pt_BR` is found, and a placeholder
+  such as `:count` no longer replaces the start of `:counter`.
 
 ### Documentation
 
 - The README asks to keep the moment `tokens_valid_since` returns at least as precisely as a token's `created_at`:
   cut to whole seconds, it lets through a token issued earlier in the same second.
+- The README points to the Upgrading notes here.
+- The entry of 0.5.2 has the words it was published with again.
 
 ## 0.5.2 – 2026-12-11
 
 ### Fixed
 
 - A token ends at the moment its `expires_at` comes, as a JWT's `exp` does (RFC 7519 §4.1.4): the guard refuses it
-  and `ApiToken::is_expired` says so from that moment on. Until now it still worked in that very moment, while the
+  and `ApiToken::is_expired` says so from that second on. Until now it still worked in that very moment, while the
   limit of working tokens no longer counted it.
 
 ## 0.5.1 – 2026-12-11

@@ -146,7 +146,7 @@ describe.each(['de', 'en'])('API tokens (%s)', (locale) => {
         const user = renderPage();
 
         await user.click(screen.getByRole('button', { name: t('revoke_label', { name: token.name }) }));
-        const dialog = screen.getByRole('dialog', { name: t('revoke_title', { name: token.name }) });
+        const dialog = screen.getByRole('alertdialog', { name: t('revoke_title', { name: token.name }) });
         expect(remove).not.toHaveBeenCalled();
 
         await user.click(within(dialog).getByRole('button', { name: t('revoke') }));
@@ -159,7 +159,7 @@ describe.each(['de', 'en'])('API tokens (%s)', (locale) => {
         const user = renderPage();
 
         await user.click(screen.getByRole('button', { name: t('revoke_all') }));
-        const dialog = screen.getByRole('dialog', { name: t('revoke_all_title') });
+        const dialog = screen.getByRole('alertdialog', { name: t('revoke_all_title') });
         expect(remove).not.toHaveBeenCalled();
 
         await user.click(within(dialog).getByRole('button', { name: t('revoke_all') }));

@@ -161,14 +161,14 @@ async fn authenticate_at<U: HasApiTokens>(
     };
 
     // A token whose shape or checksum is wrong fails without asking anyone, so it costs no lookup and doesn't count
-    // against the address: a client sending a broken token doesn't lock out the others behind the same proxy...
+    // against the address: a client sending a broken token doesn't lock out the others behind the same proxy.
     let settings = laravel::resolve::<Settings>().await?;
     let Some(presented) = plain::parse(plain, settings.without_checksum) else {
         return Ok(Err(Rejection::Invalid));
     };
 
     // Failures count on their own, so over their limit nothing is looked up. A place among the lookups running at once
-    // keeps guesses that arrive together from all being looked up before the first one fails...
+    // keeps guesses that arrive together from all being looked up before the first one fails.
     let address = ClientKey::from(request.ip());
     let failures = format!("api-tokens:{address}");
     let failure_limit = Limit::per_minute(FAILED_ATTEMPTS);
@@ -179,7 +179,7 @@ async fn authenticate_at<U: HasApiTokens>(
     let Some(mut authentication) = found else {
         place.keep();
         // Every failure counts, also past the limit: guesses that slipped in together make the address wait longer,
-        // so that over time no more than the limit are looked up...
+        // so that over time no more than the limit are looked up.
         if let Err(error) = rate_limit::hit(&failures, failure_limit).await {
             return Err(crowded(&failures, error).await);
         }
@@ -188,7 +188,7 @@ async fn authenticate_at<U: HasApiTokens>(
     place.give_back().await;
     // Switched off, no token signs anyone in: the check still runs and turns even a working token away, unmarked. Read
     // only once the token works, so that a guess stores no switch, and after its holder, whom the application may have
-    // read every switch with already...
+    // read every switch with already.
     if !feature::active(crate::management).await? {
         return Ok(Err(Rejection::Invalid));
     }
@@ -254,7 +254,7 @@ async fn crowded(key: &str, error: laravel::Error) -> laravel::Error {
 }
 
 impl Drop for LookupPlace {
-    // Outside the application, as in a task it doesn't know, the limit hands the place out again in time on its own...
+    // Outside the application, as in a task it doesn't know, the limit hands the place out again in time on its own.
     fn drop(&mut self) {
         if let Some(place) = self.0.take()
             && Context::current().is_some()
@@ -303,13 +303,10 @@ async fn working<U: HasApiTokens>(
     {
         return Ok(None);
     }
-    let Ok(key) = U::Key::try_from(token.holder_id) else {
+    let Some(holder) = token.holder().find::<U>().await? else {
         return Ok(None);
     };
-    let Some(holder) = U::find_token_holder(&token.holder_type, key).await? else {
-        return Ok(None);
-    };
-    if !token.is_held_by(&holder) || !holder.may_use_tokens().await? {
+    if !holder.may_use_tokens().await? {
         return Ok(None);
     }
     if holder
@@ -337,7 +334,9 @@ fn has_token_in_url(request: &Request) -> bool {
 /// The token the request was let in with, by [`ApiTokenGuard`] or [`authenticate`]. A handler that takes it answers
 /// `401` to a request let in some other way, such as by the session or by `acting_as` in a test.
 ///
-/// ```ignore
+/// ```no_run
+/// # use laravel::http::NoContent;
+/// # use laravel_rust_api_tokens::CurrentToken;
 /// pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 ///     token.revoke().await?;
 ///     Ok(NoContent)
@@ -376,7 +375,7 @@ impl<S: Send + Sync> laravel::axum::extract::FromRequestParts<S> for CurrentToke
 
     async fn from_request_parts(_parts: &mut laravel::axum::http::request::Parts, _state: &S) -> laravel::Result<Self> {
         current_token()
-            .await?
+            .await
             .map(Self)
             .ok_or_else(|| Rejection::Missing.into_error())
     }
@@ -384,12 +383,6 @@ impl<S: Send + Sync> laravel::axum::extract::FromRequestParts<S> for CurrentToke
 
 /// The token the current request was let in with, if it was let in by one, with the abilities it has now: those its
 /// holder may still give.
-///
-/// # Errors
-///
-/// When the token can't be read.
-pub async fn current_token() -> laravel::Result<Option<ApiToken>> {
-    let token = let_in().await.lock().unwrap_or_else(PoisonError::into_inner).clone();
-
-    Ok(token)
+pub async fn current_token() -> Option<ApiToken> {
+    let_in().await.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }

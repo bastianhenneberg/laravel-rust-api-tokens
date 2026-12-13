@@ -7,7 +7,9 @@ use laravel::time::Timestamp;
 
 use crate::ability::EVERY_ABILITY;
 use crate::events::{RevokedToken, TokensRevoked};
-use crate::{Ability, HasApiTokens};
+use laravel_rust_support::REMOVED;
+
+use crate::{Ability, HasApiTokens, Holder};
 
 /// A personal API token, acting as its holder within its abilities until it expires or is revoked.
 ///
@@ -72,10 +74,14 @@ impl ApiToken {
     /// misshapen, wrong, expired or revoked. Unlike the guard it doesn't ask after the token's holder, count failed
     /// attempts or note the token as used: limit how often it may be asked where it is.
     ///
-    /// ```ignore
-    /// if let Some(token) = ApiToken::find_token(&form.token).await? {
+    /// ```no_run
+    /// # use laravel_rust_api_tokens::ApiToken;
+    /// # async fn revoke(form_token: &str) -> laravel::Result<()> {
+    /// if let Some(token) = ApiToken::find_token(form_token).await? {
     ///     token.revoke().await?;
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// # Errors
@@ -100,6 +106,12 @@ impl ApiToken {
     #[must_use]
     pub fn is_expired(&self) -> bool {
         !self.expires_at.is_future()
+    }
+
+    /// Whose it is, as the packages built on this one name a holder, such as `user:5`.
+    #[must_use]
+    pub fn holder(&self) -> Holder {
+        Holder::new(self.holder_type.clone(), self.holder_id)
     }
 
     /// Whether `holder` holds it.
@@ -174,7 +186,7 @@ impl ApiToken {
             return Ok(());
         }
 
-        // Another request may have noted it since this one read the token...
+        // Another request may have noted it since this one read the token.
         ApiToken::query()
             .filter(ApiToken::id.eq(self.id))
             .filter(ApiToken::last_used_at.is_null() | ApiToken::last_used_at.lt(recently))
@@ -188,14 +200,14 @@ impl ApiToken {
 
 /// The stored SHA-256 of a secret, in lowercase hex.
 ///
-/// A token's here, a code's or a client secret's in the OAuth package. Its debug output is `SecretHash([redacted])`,
+/// A token's here, a code's or a client secret's in the OAuth package. Its debug output is `SecretHash([removed])`,
 /// so a token in a log line shows no hash, as the framework's `PasswordHash` and `RememberToken` do.
 #[derive(Clone, PartialEq, Eq, Newtype)]
 pub struct SecretHash(String);
 
 impl std::fmt::Debug for SecretHash {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("SecretHash([redacted])")
+        f.debug_tuple("SecretHash").field(&format_args!("{REMOVED}")).finish()
     }
 }
 
@@ -223,7 +235,7 @@ mod tests {
             SecretHash::of("abc").0,
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        assert_eq!(format!("{:?}", SecretHash::of("abc")), "SecretHash([redacted])");
+        assert_eq!(format!("{:?}", SecretHash::of("abc")), "SecretHash([removed])");
         assert!(SecretHash::of("abc").matches("abc"));
         assert!(!SecretHash::of("abc").matches("abd"));
     }

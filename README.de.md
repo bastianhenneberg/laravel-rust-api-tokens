@@ -25,10 +25,10 @@ routing.api(|route| {
 
 - **Jedes Token läuft ab.** Nach 90 Tagen, wenn der Inhaber keine andere Laufzeit wählt, nach höchstens 365. Tokens, die nie ablaufen, gibt es nicht.
 - **Erkennbar, wenn es durchsickert.** Tokens sehen aus wie `lrt_42_<Geheimnis><Prüfsumme>`: ein Präfix deiner Wahl, damit Secret-Scanner wissen, wessen Token sie gefunden haben, und eine CRC32-Prüfsumme, mit der sie echte Tokens von ähnlich aussehenden unterscheiden, ohne nachzufragen.
-- **Nichts zu holen in der Datenbank, nichts, was aus Versehen durchsickert.** Gespeichert wird nur ein SHA-256-Hash des Geheimnisses, verglichen in konstanter Zeit. Das ganze Token ist nach dem Ausstellen ein `PlainTextToken`: kein `Display`, kein `Serialize` und `[redacted]` in der Debug-Ausgabe, es erscheint also nur dort, wo dein Code `expose()` aufruft.
+- **Nichts zu holen in der Datenbank, nichts, was aus Versehen durchsickert.** Gespeichert wird nur ein SHA-256-Hash des Geheimnisses, verglichen in konstanter Zeit. Das ganze Token ist nach dem Ausstellen ein `PlainSecret`: kein `Display`, kein `Serialize` und `[removed]` in der Debug-Ausgabe, es erscheint also nur dort, wo dein Code `expose()` aufruft. Sein Geheimnis kommt vom Betriebssystem, und ein System ohne Zufall lässt die Anfrage scheitern, statt den Server abstürzen zu lassen.
 - **Wie RFC 6750 es verlangt.** Das Token kommt im Header `Authorization: Bearer`, nie in der URL. Eine abgewiesene Anfrage bekommt `WWW-Authenticate` mit dem Grund, und jedes abgewiesene Token sieht von außen gleich aus.
 - **Nie mehr als sein Inhaber.** Jede Anfrage fragt neu, ob der Inhaber die Fähigkeiten des Tokens noch geben darf: Nimmst du einem Benutzer ein Recht, verlieren es seine Tokens mit der nächsten Anfrage.
-- **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse, und es wird nichts mehr nachgeschlagen, auch wenn die Versuche gleichzeitig kommen. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute.
+- **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse, und es wird nichts mehr nachgeschlagen, auch wenn die Versuche gleichzeitig kommen. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute und 20 pro Stunde je Konto, von welcher Adresse auch immer; der Versuch, der die Stunde aufbraucht, meldet `IssuingLimitReached`, damit du den Benutzer benachrichtigen kannst.
 - **Eine Seite im Aussehen deiner Anwendung.** Mit dem Feature `ui` eine Inertia-Seite, auf der Benutzer ihre eigenen Tokens ausstellen und widerrufen.
 
 ## Voraussetzungen
@@ -211,7 +211,7 @@ Für viele Inhaber auf einmal gibt es zwei Funktionen, jede mit einer Abfrage, g
 
 Jeder Inhaber ist ein Wert, den die Abfrage bindet, und Datenbanken begrenzen, wie viele eine Abfrage binden darf (65 535 bei PostgreSQL). Gib Zehntausende Inhaber in Teilen; mehr auf einmal scheitern mit dem Fehler der Datenbank und ändern nichts.
 
-```rust
+```rust,ignore
 use laravel_rust_api_tokens::token_use_of;
 
 let used = token_use_of(&accounts).await?;
@@ -256,6 +256,8 @@ import { ApiTokensUi } from '@/vendor/api-tokens/ui';
 ```
 
 `DataTable` nimmt `ApiTokensTableProps` aus derselben Datei. Die Seite braucht außerdem `react` 19 und `@inertiajs/react` 3.
+
+Die Seite liest die Typen ihrer Props aus `@/wayfinder/pages`, die [laravel-rust-wayfinder](https://github.com/bastianhenneberg/laravel-rust-wayfinder) schreibt: Registriere dessen `WayfinderServiceProvider` und führe nach `laravel api-tokens:ui` `laravel wayfinder:generate` aus. Ein Token, das vor einer Änderung der Zugangsdaten seines Inhabers ausgestellt wurde, erscheint als abgelaufen, wie der Guard es abweist.
 
 Ein neues Token wird einmal gezeigt, aus `flash.api_token` (`name`, `plain_text_token`), bis der Benutzer sagt, dass er es hat. Nach einer Änderung schickt das Paket einen Toast, `flash.toast`, dessen `message` ein Schlüssel seiner Texte ist, etwa `api-tokens.created`; die Texte der Toasts allein stehen in `@/vendor/api-tokens/toasts`, klein genug, um sie mit jeder Seite zu laden.
 
@@ -334,11 +336,21 @@ löschen per Abfrage und melden sie nur über `TokensRevoked`.
 `forget_token_holder` meldet nach seinem `TokensRevoked` `TokenHolderDeleted` mit Art und Schlüssel des Inhabers, auch
 für einen Inhaber ohne Tokens, damit geht, was auf Tokens aufbaut und sie überdauert, mit dem Inhaber.
 
+`IssuingLimitReached` nennt den Inhaber, dessen 20 Versuche pro Stunde, ein Token mit Passwort auszustellen, aufgebraucht
+sind: Jemand mit seiner Sitzung rät womöglich sein Passwort. Es kommt höchstens einmal pro Stunde; ein Listener sagt es
+dem Benutzer, etwa per Mail, und kann die Adresse der Sitzung aus ihrer Anfrage nennen. Die Versuche zählen je Konto,
+bevor das Passwort geprüft wird, mit Absicht: Raten von vielen Adressen hört trotzdem bei 20 pro Stunde auf. Der Preis
+ist, dass wer eine Sitzung des Kontos hat, dessen Stunde aufbrauchen kann; der Benutzer stellt dann kein Token aus, bis
+sie vorbei ist. Die Sitzung selbst und alles andere arbeiten weiter.
+
 ## Auf Tokens aufbauen
 
 Ein Paket oder eine Anwendung, die etwas je Token-Inhaber speichert, nennt den Inhaber mit `Holder`: seine Art und
 seinen Schlüssel, wie Tokens sie speichern, geschrieben `user:5`. `Holder::of(&user)` nimmt ihn von jedem
-`HasApiTokens`, `"user:5".parse()` liest ihn zurück, und er wird als dieser Text serialisiert. Die Pakete für MCP,
+`HasApiTokens`, `token.holder()` von einem Token, `"user:5".parse()` liest ihn zurück, und er wird als dieser Text
+serialisiert und deserialisiert, etwa in einer Sitzung. `holder.find::<User>()` sucht den Inhaber wieder und findet nur
+einen, der sagt, dass er von dieser Art mit diesem Schlüssel ist. `revoke_tokens_held_by(&holder)` widerruft seine
+Tokens. Die Pakete für MCP,
 OAuth und das Audit-Log nehmen genau diesen Typ, ein Inhaber bedeutet also in jedem dasselbe. Ein eigenes Geheimnis,
 etwa ein Code, wird als `SecretHash::of(&secret)` gespeichert, ein Spaltentyp wie bei `ApiToken`, und mit `matches`
 geprüft, das gleich lange braucht, egal wie viel eines Rateversuchs stimmte.
@@ -352,7 +364,7 @@ geprüft, das gleich lange braucht, egal wie viel eines Rateversuchs stimmte.
 | DELETE | `/api-tokens/{api_token}` | zurück zur Seite | 204 |
 | DELETE | `/api-tokens` | zurück zur Seite | 204, jedes Token des Benutzers widerrufen |
 
-`POST` nimmt `name`, `abilities`, `expires_in_days` und `current_password`. Ein Client, der JSON verlangt (`Accept: application/json`), bekommt immer JSON. Fehler kommen als 422 mit den Meldungen je Feld: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` und `LIFETIME_OUT_OF_RANGE`. Das Token eines anderen Benutzers antwortet mit 404.
+`POST` nimmt `name`, `abilities`, `expires_in_days` und `current_password`, höchstens 6-mal pro Minute und 20-mal pro Stunde je Konto, danach 429. Ein Client, der JSON verlangt (`Accept: application/json`), bekommt immer JSON. Fehler kommen als 422 mit den Meldungen je Feld: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` und `LIFETIME_OUT_OF_RANGE`. Das Token eines anderen Benutzers antwortet mit 404.
 
 ## Konsole
 
@@ -426,24 +438,24 @@ app.get("/api/posts").token(&token).await.assert_ok();
 
 ## Übersetzungen
 
-Die Fehler des Pakets sind englische Sätze, die [laravel-rust-localization](https://github.com/bastianhenneberg/laravel-rust-localization) über ihren Text übersetzt. `MESSAGES` listet jeden davon unter einem Namen mit dem Präfix des Pakets, etwa `api_tokens_too_many_tokens`, damit deine Übersetzungen die Liste übernehmen statt einer Kopie und ein Test von dir eine Meldung bemerkt, die ein Update dazubringt. Für `lang/de.json`:
+Die Fehler des Pakets sind englische Sätze. `MESSAGES` listet jeden davon unter einem Namen mit dem Präfix des Pakets, etwa `api_tokens_too_many_tokens`: Übersetze sie unter `validation.<name>` nach diesen Namen, nicht nach ihrem Text, dann behält eine umformulierte Meldung ihre Übersetzung. Deine Übersetzungen können die Liste übernehmen statt einer Kopie, und ein Test von dir bemerkt eine Meldung, die ein Update dazubringt. Für `lang/de/validation.json`:
 
 ```json
 {
-    "Unauthenticated.": "Nicht angemeldet.",
-    "Send the token in the Authorization header, not in the URL.": "Schicke das Token im Authorization-Header, nicht in der URL.",
-    "Send one Authorization header.": "Schicke genau einen Authorization-Header.",
-    "The token may not do this.": "Das Token darf das nicht.",
-    "There are as many tokens as allowed. Revoke one first.": "Es gibt schon so viele Tokens wie erlaubt. Widerrufe zuerst eines.",
-    "This ability doesn't exist.": "Diese Fähigkeit gibt es nicht.",
-    "You may not give a token this ability.": "Du darfst einem Token diese Fähigkeit nicht geben.",
-    "Choose a lifetime the application allows.": "Wähle eine Laufzeit, die die Anwendung erlaubt."
+    "api_tokens_unauthenticated": "Nicht angemeldet.",
+    "api_tokens_token_in_url": "Schicke das Token im Authorization-Header, nicht in der URL.",
+    "api_tokens_several_tokens": "Schicke genau einen Authorization-Header.",
+    "api_tokens_missing_ability": "Das Token darf das nicht.",
+    "api_tokens_too_many_tokens": "Es gibt schon so viele Tokens wie erlaubt. Widerrufe zuerst eines.",
+    "api_tokens_unknown_ability": "Diese Fähigkeit gibt es nicht.",
+    "api_tokens_ability_not_grantable": "Du darfst einem Token diese Fähigkeit nicht geben.",
+    "api_tokens_lifetime_out_of_range": "Wähle eine Laufzeit, die die Anwendung erlaubt."
 }
 ```
 
 ## Aktualisieren
 
-Führe nach `cargo update` mit `ui` `laravel api-tokens:ui` aus, damit die Seite in `resources/js` zur neuen Version passt; `assert_ui_current` schlägt fehl, bis du es tust.
+Führe nach `cargo update` mit `ui` `laravel api-tokens:ui` aus, damit die Seite in `resources/js` zur neuen Version passt; `assert_ui_current` schlägt fehl, bis du es tust. Eine neue Minor-Version kann ändern, was dein Code benutzt: Das [CHANGELOG](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/CHANGELOG.md) sagt unter **Upgrading**, was zu tun ist.
 
 ## Grenzen
 

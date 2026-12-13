@@ -35,24 +35,24 @@ async fn guesses_sent_at_once_are_looked_up_only_as_many_at_once_as_allowed(app:
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
     let lookups = count_lookups();
-    // Guesses with a checksum that fits, so each would be looked up...
+    // Guesses with a checksum that fits, so each would be looked up.
     let guesses = |count: usize| vec![checksummed("test", "999999", &"A".repeat(40)); count];
 
-    // A guess keeps its place among the lookups, so no more than 100 are looked up, and those over it get 429...
+    // A guess keeps its place among the lookups, so no more than 100 are looked up, and those over it get 429.
     let statuses = task::map(guesses(200), 200, async |guess: String| {
         Ok::<_, laravel::Error>(me(&app, &guess, [203, 0, 113, 7]).await)
     })
     .await?;
     let looked_up = lookups.load(Ordering::SeqCst);
     assert!((30..=100).contains(&looked_up), "{looked_up}");
-    // A guess whose failure can't be counted in the crowd gets 429 after its lookup, not 401...
+    // A guess whose failure can't be counted in the crowd gets 429 after its lookup, not 401.
     assert!(
         statuses.iter().all(|status| [401, 429].contains(status)),
         "{statuses:?}"
     );
     assert!(statuses.iter().filter(|status| **status == 401).count() <= looked_up);
 
-    // ...and once 30 have failed, nothing more is looked up, not even a working token...
+    // And once 30 have failed, nothing more is looked up, not even a working token.
     let statuses = task::map(guesses(50), 50, async |guess: String| {
         Ok::<_, laravel::Error>(me(&app, &guess, [203, 0, 113, 7]).await)
     })
@@ -61,7 +61,7 @@ async fn guesses_sent_at_once_are_looked_up_only_as_many_at_once_as_allowed(app:
     assert_eq!(me(&app, &token, [203, 0, 113, 7]).await, 429);
     assert_eq!(lookups.load(Ordering::SeqCst), looked_up);
 
-    // ...and every failure counted, so a minute later the address still waits...
+    // And every failure counted, so a minute later the address still waits.
     app.travel(61.seconds());
     assert_eq!(me(&app, &token, [203, 0, 113, 7]).await, 429);
     assert_eq!(lookups.load(Ordering::SeqCst), looked_up);
@@ -79,7 +79,7 @@ async fn guesses_trickling_in_a_few_at_a_time_stay_within_the_limit_over_time(ap
     let guesses = vec![checksummed("test", "999999", &"A".repeat(40)); 5];
 
     // Five at once every two seconds for two minutes: the limit gives one attempt back every two seconds, so what
-    // slips in together must be made up for by waiting, or 300 would be looked up...
+    // slips in together must be made up for by waiting, or 300 would be looked up.
     for _ in 0..60 {
         task::map(guesses.clone(), 5, async |guess: String| {
             Ok::<_, laravel::Error>(me(&app, &guess, [203, 0, 113, 11]).await)
@@ -124,7 +124,7 @@ async fn more_working_tokens_at_once_than_allowed_wait_rather_than_fail(app: App
     }
 
     // So many at once that the places keep changing under each other: those that get none are told to wait, never an
-    // error. A slow machine may let some run into the test application's timeout (503) instead...
+    // error. A slow machine may let some run into the test application's timeout (503) instead.
     let statuses = task::map(tokens, 201, async |token: String| {
         Ok::<_, laravel::Error>(me(&app, &token, [203, 0, 113, 12]).await)
     })
@@ -147,7 +147,7 @@ async fn a_client_that_goes_away_during_its_lookup_leaves_its_place_free(app: Ap
     let slow = token_for(&User::named("Slow").await?, &[]).await?;
     let ada = token_for(&User::named("Ada").await?, &[]).await?;
 
-    // The client waits until its lookup has its place, then goes away...
+    // The client waits until its lookup has its place, then goes away.
     {
         let mut slow = std::pin::pin!(me(&app, &slow, [203, 0, 113, 10]));
         while !SLOW_LOOKUP_BEGUN.load(Ordering::SeqCst) {
@@ -156,7 +156,7 @@ async fn a_client_that_goes_away_during_its_lookup_leaves_its_place_free(app: Ap
         }
     }
 
-    // ...and its place comes back, however long the machine takes to give it back...
+    // And its place comes back, however long the machine takes to give it back.
     let mut status = me(&app, &ada, [203, 0, 113, 10]).await;
     for _ in 0..500 {
         if status != 429 {

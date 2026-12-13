@@ -39,38 +39,28 @@ impl Settings {
     /// Whether the application's choices make sense, checked when it boots.
     pub(crate) fn check(&self) -> laravel::Result<()> {
         if !plain::is_prefix(&self.prefix) {
-            return Err(laravel::abort_with(
-                500,
-                format!(
-                    "The token prefix `{}` must be 1 to {} lowercase letters and digits.",
-                    self.prefix,
-                    plain::LONGEST_PREFIX,
-                ),
-            ));
+            return Err(laravel::Error::msg(format!(
+                "The token prefix `{}` must be 1 to {} lowercase letters and digits.",
+                self.prefix,
+                plain::LONGEST_PREFIX,
+            )));
         }
         if self.lifetime_days == 0 || self.lifetime_days > self.max_lifetime_days {
-            return Err(laravel::abort_with(
-                500,
-                format!(
-                    "A token's lifetime, {} days, must be at least 1 and at most the longest, {} days.",
-                    self.lifetime_days, self.max_lifetime_days,
-                ),
-            ));
+            return Err(laravel::Error::msg(format!(
+                "A token's lifetime, {} days, must be at least 1 and at most the longest, {} days.",
+                self.lifetime_days, self.max_lifetime_days,
+            )));
         }
         if self.max_tokens_per_holder == 0 {
-            return Err(laravel::abort_with(500, "A holder must be allowed at least one token."));
+            return Err(laravel::Error::msg("A holder must be allowed at least one token."));
         }
         if self.max_lookups_at_once == 0 {
-            return Err(laravel::abort_with(
-                500,
+            return Err(laravel::Error::msg(
                 "An address must be allowed at least one token lookup at once.",
             ));
         }
         if let Some(name) = self.abilities.duplicate() {
-            return Err(laravel::abort_with(
-                500,
-                format!("The ability `{name}` is declared twice."),
-            ));
+            return Err(laravel::Error::msg(format!("The ability `{name}` is declared twice.")));
         }
 
         Ok(())

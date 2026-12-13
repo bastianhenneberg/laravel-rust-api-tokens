@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-api-tokens"
-version = "0.5.2"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Personal API tokens for Laravel for Rust applications: bearer tokens with abilities and an expiry."
@@ -33,8 +33,11 @@ ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs"]
 
 [features]
 # The page for managing one's own tokens, rendered with Inertia, and `laravel api-tokens:ui`. Without it the same
-# routes answer JSON.
-ui = ["laravel-rust/inertia"]
+# routes answer JSON. The page reads the types of its props from what laravel-rust-wayfinder generates.
+ui = ["laravel-rust/inertia", "dep:laravel-rust-wayfinder", "typescript"]
+# The TypeScript of the types the page shows, such as `ApiTokenRow`, through ts-rs: what laravel-rust-wayfinder's
+# `#[derive(Page)]` needs to type the page.
+typescript = ["dep:ts-rs"]
 
 [dependencies]
 laravel-rust = { version = "0.3.0", default-features = false, features = ["database"] }
@@ -48,19 +51,26 @@ laravel_cache = { package = "laravel-rust-cache", version = "0.3.0", default-fea
 # token lookups can't be given back.
 tracing = "0.1"
 # CRC32 for the checksum at the end of every token, which lets secret scanners tell a token from random text without
-# asking anyone. mrhooray/crc (MIT/Apache-2.0), the common CRC crate with the standard's catalogue of polynomials; std
+# asking anyone. mrhooray/crc (MIT/Apache-2.0), the common CRC crate with the standard's catalog of polynomials; std
 # has none. Since laravel-rust 0.3 it no longer comes with the framework (it came through sqlx), and is one crate more.
 crc = "3.4"
 # Comes with the framework already: the JSON answers, the stored abilities and the Inertia props.
 serde = { version = "1", features = ["derive"] }
-# What the Laravel for Rust packages share (MIT, laravel-rust-support; RustCrypto's sha2, dalek's subtle and hex,
-# all in the framework's tree already): the page command, tokens stored as SHA-256 of the secret and compared in
-# constant time, and a guessing IPv6 client counted by its /64. The framework hashes passwords with bcrypt, which is
-# meant to be slow; a random secret of 238 bits needs no slow hash.
-laravel-rust-support = "0.1"
+# What the Laravel for Rust packages share (MIT, laravel-rust-support; RustCrypto's sha2, dalek's subtle, hex and
+# getrandom, all in the framework's tree already): the page command, the menu item, the messages, a token's secret
+# drawn without panicking and held out of every log, stored as SHA-256 and compared in constant time, and a guessing
+# IPv6 client counted by its /64. The framework hashes passwords with bcrypt, which is meant to be slow; a random
+# secret of 238 bits needs no slow hash.
+laravel-rust-support = "0.1.2"
 # Comes with the framework already and is what it uses itself: servo's form_urlencoded (MIT/Apache-2.0) decodes the
 # query string the guard looks through for a token in the URL, as the framework's own query input does.
 form_urlencoded = "1.2"
+# Writes the TypeScript of the types the page shows, only with the `typescript` feature (MIT, the most used
+# Rust-to-TypeScript crate, the one laravel-rust-wayfinder builds on).
+ts-rs = { version = "12", optional = true }
+# The props of the page as a typed struct (MIT, the companion of the framework's Inertia): `wayfinder:generate` writes
+# their TypeScript into the application, which the page reads.
+laravel-rust-wayfinder = { version = "0.3.2", optional = true }
 
 [dev-dependencies]
 laravel-rust = { version = "0.3.0", default-features = false, features = [
@@ -70,6 +80,8 @@ laravel-rust = { version = "0.3.0", default-features = false, features = [
     "database-sqlite",
 ] }
 serde_json = "1"
+# tower (MIT), axum's own: the boot's test sends a request through the router, as a server that boots late would.
+tower = { version = "0.5", features = ["util"] }
 
 [lints.rust]
 unsafe_code = "forbid"

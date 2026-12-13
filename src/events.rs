@@ -28,6 +28,20 @@ pub struct TokenIssued {
     pub resource: Option<String>,
 }
 
+impl TokenIssued {
+    pub(crate) fn of(token: &crate::ApiToken) -> Self {
+        Self {
+            holder_type: token.holder_type.clone(),
+            holder_id: token.holder_id,
+            token_id: token.id,
+            name: token.name.clone(),
+            abilities: token.abilities.0.clone(),
+            expires_at: token.expires_at,
+            resource: token.resource.clone(),
+        }
+    }
+}
+
 /// Tokens of one holder were revoked: one, or every one at once.
 ///
 /// Revoking the tokens of several holders at once dispatches one for each holder that had any. Expired tokens that
@@ -69,4 +83,18 @@ pub struct RevokedToken {
     /// The one resource it opened, for a token issued [`for_resource`](crate::PendingToken::for_resource), such as an
     /// agent's for an MCP endpoint, which an authorization server replaces every hour.
     pub resource: Option<String>,
+}
+
+/// A signed-in holder tried to issue tokens with their password as often as an hour allows: 20 times, whether the
+/// password was right or not. The next tries within the hour get `429`.
+///
+/// For the application to tell the holder, such as by mail: someone with their session may be guessing their
+/// password. Dispatched once an hour at most for each holder, on the try that used the hour up.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct IssuingLimitReached {
+    /// What kind of holder it is, such as [`USER`](crate::USER).
+    pub holder_type: String,
+    /// Its key among holders of that kind.
+    pub holder_id: i64,
 }

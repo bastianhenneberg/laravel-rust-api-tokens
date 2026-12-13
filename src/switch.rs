@@ -11,10 +11,13 @@ use laravel::feature::{RequireFeature, flag};
 /// stay and work again, with their expiry unchanged, once it is back on. To stop one holder's tokens, answer no in
 /// [`may_use_tokens`](crate::HasApiTokens::may_use_tokens).
 ///
-/// ```ignore
+/// ```no_run
 /// use laravel::feature;
 ///
+/// # async fn example() -> laravel::Result<()> {
 /// feature::deactivate(laravel_rust_api_tokens::management).await?;
+/// # Ok(())
+/// # }
 /// ```
 #[flag(name = "api_tokens")]
 pub fn management() -> bool {

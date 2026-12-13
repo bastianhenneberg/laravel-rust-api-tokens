@@ -75,7 +75,7 @@ impl RequireAbilities {
 impl Middleware for RequireAbilities {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
         self.declared().await?;
-        let Some(token) = current_token().await? else {
+        let Some(token) = current_token().await else {
             return Err(Rejection::Missing.into_error());
         };
         let allowed = match self.needs {

@@ -1,5 +1,5 @@
 //! The token as its holder sees it: `<prefix>_<id>_<secret><checksum>`, built the way GitHub builds its tokens so
-//! that secret scanners recognise a leaked one.
+//! that secret scanners recognize a leaked one.
 //!
 //! The prefix says whose token it is; the id finds its row without searching by the secret; the secret is 40 random
 //! letters and digits (238 bits); the checksum, CRC32 of everything before it in six base62 characters, lets a

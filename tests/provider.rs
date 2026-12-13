@@ -2,8 +2,12 @@
 
 mod common;
 
+use laravel::axum::body::{Body, to_bytes};
+use laravel::axum::http::Request;
+use laravel::axum::http::header::ACCEPT;
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::{Abilities, Ability};
+use tower::ServiceExt;
 
 fn misshapen_prefix() -> Application {
     common::configure(common::provider().prefix("My_App")).create()
@@ -38,6 +42,24 @@ async fn an_application_with_sensible_choices_boots(app: Application) -> laravel
 
     app.get("/api/me").await.assert_unauthorized();
     app.get("/api/me").token(&token).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_misshapen_choice_shows_a_client_no_more_than_a_server_error() -> laravel::Result<()> {
+    let app = common::configure(common::provider().prefix("My_App"))
+        .with_env("APP_DEBUG", "false")
+        .create();
+    let request = Request::get("/api/me")
+        .header(ACCEPT, "application/json")
+        .body(Body::empty())?;
+
+    let response = app.into_router().oneshot(request).await?;
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = to_bytes(response.into_body(), usize::MAX).await?;
+    assert_eq!(body, r#"{"message":"Server Error"}"#);
 
     Ok(())
 }

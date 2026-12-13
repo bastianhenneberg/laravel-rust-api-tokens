@@ -20,7 +20,7 @@ async fn a_token_is_issued_listed_and_revoked(app: Application) -> laravel::Resu
         .assert_successful()
         .assert_error_output_contains("It is shown only now");
     let token = ApiToken::query().first_or_fail().await?;
-    // The operator may give what the user couldn't...
+    // The operator may give what the user couldn't.
     assert_eq!(token.abilities.0, ["admin", "posts:read"]);
     let plain = issued.output().trim().to_owned();
     assert!(plain.starts_with(&format!("test_{}_", token.id)), "{plain}");

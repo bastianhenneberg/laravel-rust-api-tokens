@@ -1,12 +1,12 @@
 //! Issuing a token.
 
-use std::fmt;
 use std::pin::Pin;
 
 use laravel::db::{self, Driver, Json};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::{Validate, invalid};
+use laravel_rust_support::{PlainSecret, random_token};
 
 use crate::ability::EVERY_ABILITY;
 use crate::events::TokenIssued;
@@ -120,49 +120,15 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
 
     async fn issue(self) -> laravel::Result<NewAccessToken> {
         let settings = laravel::resolve::<Settings>().await?;
-        let checked = TokenName {
-            name: self.name.trim().to_owned(),
-        };
-        checked.validate().await?;
-        let name = checked.name;
-
-        let mut abilities = self.abilities;
-        abilities.sort();
-        abilities.dedup();
-        let mut asked = Vec::new();
-        for name in &abilities {
-            if name == EVERY_ABILITY {
-                asked.extend(settings.abilities.iter().copied());
-            } else {
-                let Some(declared) = settings.abilities.find(name) else {
-                    invalid!(abilities => UNKNOWN_ABILITY);
-                };
-                asked.push(*declared);
-            }
-        }
-        asked.sort_unstable_by_key(Ability::name);
-        asked.dedup();
-        if crate::holder::granted(self.holder, &asked).await?.len() != asked.len() {
-            invalid!(abilities => ABILITY_NOT_GRANTABLE);
-        }
-
-        let longest_in_minutes = u32::from(settings.max_lifetime_days) * 24 * 60;
-        let lifetime = match self.lifetime.unwrap_or(Lifetime::Days(settings.lifetime_days)) {
-            Lifetime::Days(days) if days == 0 || days > settings.max_lifetime_days => {
-                invalid!(expires_in_days => LIFETIME_OUT_OF_RANGE);
-            }
-            Lifetime::Days(days) => i64::from(days).days(),
-            Lifetime::Minutes(minutes) if minutes == 0 || minutes > longest_in_minutes => {
-                invalid!(expires_in_minutes => LIFETIME_OUT_OF_RANGE);
-            }
-            Lifetime::Minutes(minutes) => i64::from(minutes).minutes(),
-        };
-        let resource = self.resource;
+        let name = checked_name(self.name).await?;
+        let abilities = granted_abilities(self.holder, self.abilities, &settings).await?;
+        let lifetime = checked_lifetime(self.lifetime, &settings)?;
 
         let holder_type = self.holder.holder_kind();
         let holder_id = stored_holder_id(self.holder)?;
         let expires_at = laravel::now().checked_add(lifetime)?.timestamp();
-        // Two MySQL transactions may deadlock on the gap they both lock; another attempt counts again...
+        let resource = self.resource;
+        // Two MySQL transactions may deadlock on the gap they both lock; another attempt counts again.
         let (token, secret) = db::transaction_with_attempts(3, async |_| {
             if resource.is_none()
                 && working_tokens_locked(holder_type, holder_id).await? >= settings.max_tokens_per_holder
@@ -170,7 +136,7 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
                 invalid!(name => TOO_MANY_TOKENS);
             }
 
-            let secret = laravel::str::random(SECRET_LENGTH);
+            let secret = random_token(SECRET_LENGTH)?;
             let token = create!(ApiToken {
                 holder_type,
                 holder_id,
@@ -182,28 +148,73 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
                 resource: resource.clone(),
             })
             .await?;
-            TokenIssued {
-                holder_type: token.holder_type.clone(),
-                holder_id: token.holder_id,
-                token_id: token.id,
-                name: token.name.clone(),
-                abilities: token.abilities.0.clone(),
-                expires_at: token.expires_at,
-                resource: token.resource.clone(),
-            }
-            .dispatch()
-            .await?;
+            TokenIssued::of(&token).dispatch().await?;
 
             Ok((token, secret))
         })
         .await?;
-        let plain_text_token = PlainTextToken(plain::compose(&settings.prefix, token.id, &secret));
+        let plain_text_token = PlainSecret::from(plain::compose(&settings.prefix, token.id, &secret));
 
         Ok(NewAccessToken {
             token,
             plain_text_token,
         })
     }
+}
+
+/// The token's name without the blanks around it, checked by the framework's rules.
+async fn checked_name(name: String) -> laravel::Result<String> {
+    let checked = TokenName {
+        name: name.trim().to_owned(),
+    };
+    checked.validate().await?;
+
+    Ok(checked.name)
+}
+
+/// The abilities asked for, sorted and each once, when the application declares each and the holder may give them.
+/// `*` stays `*`, and asks for every declared ability.
+async fn granted_abilities(
+    holder: &impl HasApiTokens,
+    mut names: Vec<String>,
+    settings: &Settings,
+) -> laravel::Result<Vec<String>> {
+    names.sort();
+    names.dedup();
+    let mut asked = Vec::new();
+    for name in &names {
+        if name == EVERY_ABILITY {
+            asked.extend(settings.abilities.iter().copied());
+        } else {
+            let Some(declared) = settings.abilities.find(name) else {
+                invalid!(abilities => UNKNOWN_ABILITY);
+            };
+            asked.push(*declared);
+        }
+    }
+    asked.sort_unstable_by_key(Ability::name);
+    asked.dedup();
+    if crate::holder::granted(holder, &asked).await?.len() != asked.len() {
+        invalid!(abilities => ABILITY_NOT_GRANTABLE);
+    }
+
+    Ok(names)
+}
+
+/// How long the token works: as asked, or the application's choice, within the longest it allows.
+fn checked_lifetime(asked: Option<Lifetime>, settings: &Settings) -> laravel::Result<laravel::time::Span> {
+    let longest_in_minutes = u32::from(settings.max_lifetime_days) * 24 * 60;
+
+    Ok(match asked.unwrap_or(Lifetime::Days(settings.lifetime_days)) {
+        Lifetime::Days(days) if days == 0 || days > settings.max_lifetime_days => {
+            invalid!(expires_in_days => LIFETIME_OUT_OF_RANGE);
+        }
+        Lifetime::Days(days) => i64::from(days).days(),
+        Lifetime::Minutes(minutes) if minutes == 0 || minutes > longest_in_minutes => {
+            invalid!(expires_in_minutes => LIFETIME_OUT_OF_RANGE);
+        }
+        Lifetime::Minutes(minutes) => i64::from(minutes).minutes(),
+    })
 }
 
 /// How many working tokens the holder of `kind` with key `id` has, counted under a lock that makes everyone else
@@ -245,27 +256,7 @@ impl<'a, H: HasApiTokens> IntoFuture for PendingToken<'a, H> {
 pub struct NewAccessToken {
     /// The token as stored.
     pub token: ApiToken,
-    /// The whole token for the client, such as `cm_42_…`. Show it once: it can't be read again.
-    pub plain_text_token: PlainTextToken,
-}
-
-/// A whole token as its client gets it, such as `cm_42_…`, secret and all.
-///
-/// It shows only where the code asks for it with [`expose`](Self::expose): its debug output is
-/// `PlainTextToken([redacted])`, and it has no `Display` and no `Serialize`, so it reaches no log line, page or JSON
-/// by accident.
-pub struct PlainTextToken(String);
-
-impl PlainTextToken {
-    /// The token as text, to show its holder once or hand to the client.
-    #[must_use]
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for PlainTextToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("PlainTextToken([redacted])")
-    }
+    /// The whole token for the client, such as `cm_42_…`. Show it once: it can't be read again. Only
+    /// [`expose`](PlainSecret::expose) shows it; its debug output is `PlainSecret([removed])`.
+    pub plain_text_token: PlainSecret,
 }

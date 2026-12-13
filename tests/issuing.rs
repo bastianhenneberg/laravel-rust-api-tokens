@@ -41,7 +41,7 @@ async fn a_token_is_stored_as_a_hash_and_shown_once_with_prefix_and_checksum(app
     assert_eq!(issued.token.holder_id, ada.id);
     assert_eq!(issued.token.expires_at, laravel::now().plus(90.days()).timestamp());
     assert!(!format!("{issued:?}").contains(plain));
-    assert_eq!(format!("{:?}", issued.plain_text_token), "PlainTextToken([redacted])");
+    assert_eq!(format!("{:?}", issued.plain_text_token), "PlainSecret([removed])");
     let stored: String = laravel::db::table("api_tokens")
         .select(["secret_hash"])
         .first::<(String,)>()
@@ -159,7 +159,7 @@ async fn a_holder_has_only_so_many_working_tokens(app: Application) -> laravel::
     let fourth = ada.create_token("four").await;
     assert_eq!(refusal(fourth, "name").as_deref(), Some(TOO_MANY_TOKENS));
 
-    // Expired tokens open nothing and don't count, from the moment they expire...
+    // Expired tokens open nothing and don't count, from the moment they expire.
     app.travel(1.days());
     ada.create_token("four").await?;
     // ...nor do another holder's.
