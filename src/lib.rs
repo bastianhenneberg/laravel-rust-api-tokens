@@ -206,9 +206,10 @@ impl ServiceProvider for ApiTokensServiceProvider {
 /// route.prefix("/settings").group(laravel_rust_api_tokens::routes);
 /// ```
 ///
-/// Issuing a token asks for the user's password and is limited to 6 tries a minute and 20 an hour for each account,
-/// counted before the password is checked; the try that uses the hour up dispatches
-/// [`IssuingLimitReached`](events::IssuingLimitReached), for the application to tell the user.
+/// Issuing a token asks for the user's password and is limited for each account to 6 tries a minute and, over the
+/// hour, 20 at once and then one every three minutes, counted before the password is checked; a try that uses the hour
+/// up dispatches [`IssuingLimitReached`](events::IssuingLimitReached), at most once an hour, for the application to
+/// tell the user.
 pub fn routes(route: &mut Router) {
     route
         .middleware((switch::while_switched_on(), Authenticate))

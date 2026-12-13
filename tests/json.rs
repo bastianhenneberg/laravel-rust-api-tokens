@@ -166,7 +166,7 @@ async fn issuing_and_password_guesses_are_throttled(app: Application) -> laravel
 }
 
 #[laravel::test(app = common::create)]
-async fn an_account_tries_issuing_at_most_twenty_times_an_hour_from_any_address(
+async fn an_account_tries_issuing_twenty_times_at_once_then_one_every_three_minutes_from_any_address(
     app: Application,
 ) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
@@ -319,6 +319,34 @@ async fn the_menu_names_the_token_page_where_it_is_mounted(_app: Application) ->
     assert_eq!(tokens.label, "api-tokens.title");
     assert!(tokens.href.ends_with("/settings/api-tokens"), "{}", tokens.href);
     assert_eq!(tokens.flag, "api_tokens");
+
+    Ok(())
+}
+
+// The hour gives a try back every three minutes: whoever uses each one up reaches the ceiling again and again, and is
+// told once an hour all the same.
+#[laravel::test(app = common::create)]
+async fn a_holder_at_the_ceiling_is_told_once_an_hour(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let events = event::fake();
+    let mut statuses = Vec::new();
+
+    for _ in 0..120 {
+        let answer = app
+            .post("/settings/api-tokens")
+            .header(JSON.0, JSON.1)
+            .acting_as(&ada)
+            .json(json!({ "name": "phone", "current_password": "guess" }))
+            .await;
+        statuses.push(answer.status().as_u16());
+        app.travel(61.seconds());
+        if statuses.len() == 60 {
+            assert_eq!(events.dispatched::<IssuingLimitReached>().len(), 1);
+        }
+    }
+
+    assert!(statuses.contains(&429));
+    assert_eq!(events.dispatched::<IssuingLimitReached>().len(), 2);
 
     Ok(())
 }

@@ -50,8 +50,12 @@ pub struct TokenForm {
 /// come from, so a thief of the session guesses no faster by changing addresses (OWASP ASVS 6.3.1).
 const ISSUING_PER_MINUTE: Limit = Limit::per_minute(6);
 
-/// The ceiling over the minutes, far below ASVS's 100 an hour. Reaching it dispatches [`IssuingLimitReached`].
+/// The ceiling over the minutes, far below ASVS's 100 an hour: 20 tries at once, then one more every three minutes.
+/// Reaching it dispatches [`IssuingLimitReached`].
 const ISSUING_PER_HOUR: Limit = Limit::per_hour(20);
+
+/// How often a holder is told they reached the ceiling: once an hour, however often a try comes back and is used up.
+const TOLD_PER_HOUR: Limit = Limit::per_hour(1);
 
 /// Counts each try to issue a token before its password is checked, so tries that arrive together can't all slip
 /// through while the first is still hashing.
@@ -67,7 +71,11 @@ impl Middleware for IssuingLimit {
 
         rate_limit::attempt(&format!("api-tokens:issue-minute:{holder}"), ISSUING_PER_MINUTE).await??;
         let hour = rate_limit::attempt(&format!("api-tokens:issue-hour:{holder}"), ISSUING_PER_HOUR).await??;
-        if hour.remaining() == 0 {
+        if hour.remaining() == 0
+            && rate_limit::attempt(&format!("api-tokens:issue-told:{holder}"), TOLD_PER_HOUR)
+                .await?
+                .is_ok()
+        {
             IssuingLimitReached {
                 holder_type: holder.kind,
                 holder_id: holder.id,

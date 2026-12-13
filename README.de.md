@@ -28,7 +28,7 @@ routing.api(|route| {
 - **Nichts zu holen in der Datenbank, nichts, was aus Versehen durchsickert.** Gespeichert wird nur ein SHA-256-Hash des Geheimnisses, verglichen in konstanter Zeit. Das ganze Token ist nach dem Ausstellen ein `PlainSecret`: kein `Display`, kein `Serialize` und `[removed]` in der Debug-Ausgabe, es erscheint also nur dort, wo dein Code `expose()` aufruft. Sein Geheimnis kommt vom Betriebssystem, und ein System ohne Zufall lässt die Anfrage scheitern, statt den Server abstürzen zu lassen.
 - **Wie RFC 6750 es verlangt.** Das Token kommt im Header `Authorization: Bearer`, nie in der URL. Eine abgewiesene Anfrage bekommt `WWW-Authenticate` mit dem Grund, und jedes abgewiesene Token sieht von außen gleich aus.
 - **Nie mehr als sein Inhaber.** Jede Anfrage fragt neu, ob der Inhaber die Fähigkeiten des Tokens noch geben darf: Nimmst du einem Benutzer ein Recht, verlieren es seine Tokens mit der nächsten Anfrage.
-- **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse, und es wird nichts mehr nachgeschlagen, auch wenn die Versuche gleichzeitig kommen. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute und 20 pro Stunde je Konto, von welcher Adresse auch immer; der Versuch, der die Stunde aufbraucht, meldet `IssuingLimitReached`, damit du den Benutzer benachrichtigen kannst.
+- **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse, und es wird nichts mehr nachgeschlagen, auch wenn die Versuche gleichzeitig kommen. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute je Konto und über die Stunde 20 auf einmal, danach einer alle drei Minuten, von welcher Adresse auch immer; ein Versuch, der die Stunde aufbraucht, meldet `IssuingLimitReached`, höchstens einmal pro Stunde, damit du den Benutzer benachrichtigen kannst.
 - **Eine Seite im Aussehen deiner Anwendung.** Mit dem Feature `ui` eine Inertia-Seite, auf der Benutzer ihre eigenen Tokens ausstellen und widerrufen.
 
 ## Voraussetzungen
@@ -336,12 +336,13 @@ löschen per Abfrage und melden sie nur über `TokensRevoked`.
 `forget_token_holder` meldet nach seinem `TokensRevoked` `TokenHolderDeleted` mit Art und Schlüssel des Inhabers, auch
 für einen Inhaber ohne Tokens, damit geht, was auf Tokens aufbaut und sie überdauert, mit dem Inhaber.
 
-`IssuingLimitReached` nennt den Inhaber, dessen 20 Versuche pro Stunde, ein Token mit Passwort auszustellen, aufgebraucht
-sind: Jemand mit seiner Sitzung rät womöglich sein Passwort. Es kommt höchstens einmal pro Stunde; ein Listener sagt es
-dem Benutzer, etwa per Mail, und kann die Adresse der Sitzung aus ihrer Anfrage nennen. Die Versuche zählen je Konto,
-bevor das Passwort geprüft wird, mit Absicht: Raten von vielen Adressen hört trotzdem bei 20 pro Stunde auf. Der Preis
-ist, dass wer eine Sitzung des Kontos hat, dessen Stunde aufbrauchen kann; der Benutzer stellt dann kein Token aus, bis
-sie vorbei ist. Die Sitzung selbst und alles andere arbeiten weiter.
+`IssuingLimitReached` nennt den Inhaber, dessen Versuche, ein Token mit Passwort auszustellen, aufgebraucht sind: 20 auf
+einmal, danach gibt die Stunde alle drei Minuten einen zurück. Jemand mit seiner Sitzung rät womöglich sein Passwort. Es
+kommt höchstens einmal pro Stunde, wie oft ein zurückgegebener Versuch auch wieder aufgebraucht wird; ein Listener sagt
+es dem Benutzer, etwa per Mail, und kann die Adresse der Sitzung aus ihrer Anfrage nennen. Die Versuche zählen je Konto,
+bevor das Passwort geprüft wird, mit Absicht: Raten von vielen Adressen hört auf Dauer trotzdem bei 20 pro Stunde auf.
+Der Preis ist, dass wer eine Sitzung des Kontos hat, den Benutzer am Ausstellen hindern kann, solange er jeden
+zurückgegebenen Versuch aufbraucht. Die Sitzung selbst und alles andere arbeiten weiter.
 
 ## Auf Tokens aufbauen
 
@@ -364,7 +365,7 @@ geprüft, das gleich lange braucht, egal wie viel eines Rateversuchs stimmte.
 | DELETE | `/api-tokens/{api_token}` | zurück zur Seite | 204 |
 | DELETE | `/api-tokens` | zurück zur Seite | 204, jedes Token des Benutzers widerrufen |
 
-`POST` nimmt `name`, `abilities`, `expires_in_days` und `current_password`, höchstens 6-mal pro Minute und 20-mal pro Stunde je Konto, danach 429. Ein Client, der JSON verlangt (`Accept: application/json`), bekommt immer JSON. Fehler kommen als 422 mit den Meldungen je Feld: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` und `LIFETIME_OUT_OF_RANGE`. Das Token eines anderen Benutzers antwortet mit 404.
+`POST` nimmt `name`, `abilities`, `expires_in_days` und `current_password`, höchstens 6-mal pro Minute je Konto und über die Stunde 20-mal auf einmal, danach einmal alle drei Minuten, sonst 429. Ein Client, der JSON verlangt (`Accept: application/json`), bekommt immer JSON. Fehler kommen als 422 mit den Meldungen je Feld: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` und `LIFETIME_OUT_OF_RANGE`. Das Token eines anderen Benutzers antwortet mit 404.
 
 ## Konsole
 

@@ -23,25 +23,25 @@ a session, the page's props are typed in Rust, and issuing a token has a ceiling
    no longer by their English text (README, Translations).
 7. With `ui`, the application needs laravel-rust-wayfinder 0.3 with its `WayfinderServiceProvider`: the page imports
    its props from `@/wayfinder/pages`. Run `laravel api-tokens:ui`, then `laravel wayfinder:generate`.
-8. `POST /api-tokens` allows 20 tries an hour for each account besides the 6 a minute; listen to
-   `events::IssuingLimitReached` to tell the user.
+8. `POST /api-tokens` allows each account 20 tries at once over the hour, then one every three minutes, besides the 6
+   a minute; listen to `events::IssuingLimitReached` to tell the user.
 
 ### Added
 
 - `Holder::find::<H>()` looks a holder up again, only one that says it is of that kind with that key; the guard and
   the console go through it. `ApiToken::holder()` names a token's holder. `Holder` deserializes from `<kind>:<id>`,
   with the checks of `parse`.
-- `events::IssuingLimitReached`, dispatched once an hour at most when a holder has used up their 20 tries an hour to
-  issue a token, for the application to tell them.
+- `events::IssuingLimitReached`, dispatched once an hour at most when a holder has used up their tries to issue a
+  token, for the application to tell them.
 - The feature `typescript`: the TypeScript of the page's types through ts-rs, `ApiTokenRow`, `ApiTokenAbilityLabel`
   and `ApiTokenAbility`. `ui` brings it.
 
 ### Changed
 
-- `POST /api-tokens` counts each try by account before the password is checked: 6 a minute, as before, and now at
-  most 20 an hour, from whatever address, where before only the minute was limited. Whoever holds a session of the
-  account can use up its hour on purpose, and the user then issues no token until it has passed: the price of stopping
-  guesses from many addresses, which only a count by account does.
+- `POST /api-tokens` counts each try by account before the password is checked: 6 a minute, as before, and now over
+  the hour 20 at once, then one every three minutes, from whatever address, where before only the minute was limited.
+  Whoever holds a session of the account can keep the user from issuing a token, for as long as they use up each try
+  that comes back: the price of stopping guesses from many addresses, which only a count by account does.
 - The token page shows a token issued before its holder's credentials changed as expired, as the guard refuses it.
 - The page's props are a struct deriving laravel-rust-wayfinder's `Page`, and the page reads them from what
   `wayfinder:generate` writes instead of declaring them itself. The props sent are the same.

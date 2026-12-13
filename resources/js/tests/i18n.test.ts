@@ -37,4 +37,10 @@ describe('the translation', () => {
         expect(t('api-tokens.days_other', { count: 3, counter: 1 })).toBe('3 days, 1 so far');
         expect(t('api-tokens.days_other', { counter: 1 })).toBe(':count days, 1 so far');
     });
+
+    it('replaces only the placeholders it is given', () => {
+        const { t } = translationIn('en', { 'api-tokens': { days_other: ':count days, :constructor' } });
+
+        expect(t('api-tokens.days_other', { count: 3 })).toBe('3 days, :constructor');
+    });
 });

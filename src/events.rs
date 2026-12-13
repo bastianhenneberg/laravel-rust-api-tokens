@@ -85,11 +85,13 @@ pub struct RevokedToken {
     pub resource: Option<String>,
 }
 
-/// A signed-in holder tried to issue tokens with their password as often as an hour allows: 20 times, whether the
-/// password was right or not. The next tries within the hour get `429`.
+/// A signed-in holder used up their tries to issue a token with their password, whether it was right or not.
+///
+/// The hour allows 20 tries at once, then one more every three minutes; tries beyond that get `429`.
 ///
 /// For the application to tell the holder, such as by mail: someone with their session may be guessing their
-/// password. Dispatched once an hour at most for each holder, on the try that used the hour up.
+/// password. Dispatched once an hour at most for each holder, on a try that used the hour up, however often a try that
+/// came back is used up again.
 #[derive(Debug, Clone, Event)]
 #[non_exhaustive]
 pub struct IssuingLimitReached {

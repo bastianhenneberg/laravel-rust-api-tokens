@@ -116,7 +116,7 @@ export function useTranslation() {
         t: (key: MessageKey, replace: Record<string, string | number> = {}) =>
             (shared(translations, key) ?? (messages[language] ?? en)[key]).replace(
                 /:(\w+)/g,
-                (placeholder, name: string) => (name in replace ? String(replace[name]) : placeholder),
+                (placeholder, name: string) => (Object.hasOwn(replace, name) ? String(replace[name]) : placeholder),
             ),
         // An application declares its abilities with a label that is either the text itself or the key of its
         // translation, so a label that names no translation shows as it is.

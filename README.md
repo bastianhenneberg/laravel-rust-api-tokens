@@ -28,7 +28,7 @@ routing.api(|route| {
 - **Nothing to steal at rest, nothing to leak by accident.** Only a SHA-256 hash of the secret is stored, compared in constant time. The whole token, once issued, is a `PlainSecret`: no `Display`, no `Serialize`, and `[removed]` in debug output, so it shows only where your code calls `expose()`. Its secret is drawn from the operating system, and a system without randomness fails the request instead of crashing the server.
 - **As RFC 6750 asks.** The token comes in `Authorization: Bearer`, never in the URL. A rejected request gets `WWW-Authenticate` with the reason, and every rejected token looks the same from outside.
 - **Never more than its holder.** Every request asks again whether the holder may still give the token's abilities: take a right away from a user, and their tokens lose it with the next request.
-- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits and nothing more is looked up, also when the guesses arrive at once. Issuing a token asks for the password, 6 tries a minute and 20 an hour for each account, from whatever address; the try that uses up the hour dispatches `IssuingLimitReached`, so you can tell the user.
+- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits and nothing more is looked up, also when the guesses arrive at once. Issuing a token asks for the password, 6 tries a minute for each account and over the hour 20 at once, then one more every three minutes, from whatever address; a try that uses up the hour dispatches `IssuingLimitReached`, at most once an hour, so you can tell the user.
 - **Pages with your application's look.** With the `ui` feature, an Inertia page where users issue and revoke their own tokens.
 
 ## Requirements
@@ -335,12 +335,13 @@ the ways that revoke several tokens delete them by query and tell them only thro
 `forget_token_holder` dispatches `TokenHolderDeleted` with the holder's kind and key after its `TokensRevoked`, also for
 a holder that had no tokens, so what is built on tokens and outlives them goes with the holder.
 
-`IssuingLimitReached` names the holder whose 20 tries an hour to issue a token, password and all, are used up: someone
-with their session may be guessing their password. It comes once an hour at most; a listener tells the user, such as by
-mail, and may name the session's address from its request. The tries count by account before the password is checked,
-on purpose: guesses from many addresses still stop at 20 an hour. The price is that whoever holds a session of the
-account can use up its hour, and the user then issues no token until it has passed; the session itself, and everything
-else, keeps working.
+`IssuingLimitReached` names the holder whose tries to issue a token, password and all, are used up: 20 at once, after
+which the hour gives one back every three minutes. Someone with their session may be guessing their password. It comes
+once an hour at most, however often a try that came back is used up again; a listener tells the user, such as by mail,
+and may name the session's address from its request. The tries count by account before the password is checked, on
+purpose: guesses from many addresses still stop at 20 an hour in the long run. The price is that whoever holds a
+session of the account can keep the user from issuing a token, for as long as they use up each try that comes back;
+the session itself, and everything else, keeps working.
 
 ## Building on tokens
 
@@ -361,7 +362,7 @@ the same in each. A secret of its own, such as a code, is stored as `SecretHash:
 | DELETE | `/api-tokens/{api_token}` | back to the page | 204 |
 | DELETE | `/api-tokens` | back to the page | 204, every token of the user revoked |
 
-`POST` takes `name`, `abilities`, `expires_in_days` and `current_password`, at most 6 times a minute and 20 times an hour for each account, then 429. A client that asks for JSON (`Accept: application/json`) always gets JSON. Errors come as 422 with the messages by field: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` and `LIFETIME_OUT_OF_RANGE`. Another user's token answers 404.
+`POST` takes `name`, `abilities`, `expires_in_days` and `current_password`, at most 6 times a minute for each account and, over the hour, 20 times at once and then once every three minutes, then 429. A client that asks for JSON (`Accept: application/json`) always gets JSON. Errors come as 422 with the messages by field: `TOO_MANY_TOKENS`, `UNKNOWN_ABILITY`, `ABILITY_NOT_GRANTABLE` and `LIFETIME_OUT_OF_RANGE`. Another user's token answers 404.
 
 ## Console
 
