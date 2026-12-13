@@ -38,6 +38,12 @@ describe('the translation', () => {
         expect(t('api-tokens.days_other', { counter: 1 })).toBe(':count days, 1 so far');
     });
 
+    it('falls back to English for a language it has no texts in, whatever its name', () => {
+        for (const locale of ['fr', 'constructor', 'toString', '__proto__']) {
+            expect(translationIn(locale).t('api-tokens.days_other', { count: 3 })).toBe('3 days');
+        }
+    });
+
     it('replaces only the placeholders it is given', () => {
         const { t } = translationIn('en', { 'api-tokens': { days_other: ':count days, :constructor' } });
 
