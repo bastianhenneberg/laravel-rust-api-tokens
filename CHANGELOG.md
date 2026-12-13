@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.1 – 2026-12-13
+
+### Upgrading
+
+1. With `ui`, run `laravel api-tokens:ui` after raising the version: the page's translation changed, and
+   `assert_ui_current` fails until the application's copy is the new one.
+
+### Fixed
+
+- The page takes English for a language it has no texts in, whatever the locale is called. A locale named like a
+  property every JavaScript object has, such as `constructor`, broke the page.
+
 ## 0.6.0 – 2026-12-13
 
 The plain token, the menu item and the messages come from laravel-rust-support, a holder can be looked up and kept in
