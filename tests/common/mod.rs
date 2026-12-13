@@ -13,10 +13,13 @@ use laravel::inertia;
 use laravel::model::{self, Updated, create, model};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use laravel::validation::ValidRequest;
 #[cfg(feature = "ui")]
 use laravel::view::Html;
+use laravel_rust_api_tokens::tokens::TokenForm;
 use laravel_rust_api_tokens::{
-    Abilities, Ability, ApiTokenGuard, ApiTokensServiceProvider, CurrentToken, HasApiTokens, RequireAbilities, USER,
+    Abilities, Ability, ApiTokenGuard, ApiTokensServiceProvider, CurrentToken, HasApiTokens, IssuingLimit,
+    RequireAbilities, USER,
 };
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
@@ -197,6 +200,29 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
             routing.web(|route| {
                 route.get("/login", login);
                 route.prefix("/settings").group(laravel_rust_api_tokens::routes);
+                // Forms of the application's own that issue tokens: one that confirms the password with the
+                // package's limit in front, one without it, and one for a resource, as an authorization server issues.
+                route.middleware(Authenticate).group(|route| {
+                    route
+                        .post(
+                            "/own-tokens/confirmed",
+                            async |auth: Auth<User>, input: ValidRequest<TokenForm>| {
+                                let (form, _) = input.into_parts();
+                                let me = auth.user().await?.ok_or_else(|| laravel::abort(401))?;
+                                Ok::<_, laravel::Error>(Json(me.create_token(form.name).await?.token))
+                            },
+                        )
+                        .middleware(IssuingLimit);
+                    route.post("/own-tokens", async |auth: Auth<User>| {
+                        let me = auth.user().await?.ok_or_else(|| laravel::abort(401))?;
+                        Ok::<_, laravel::Error>(Json(me.create_token("own").await?.token))
+                    });
+                    route.post("/own-tokens/resource", async |auth: Auth<User>| {
+                        let me = auth.user().await?.ok_or_else(|| laravel::abort(401))?;
+                        let issued = me.create_token("client").for_resource(RESOURCE).await?;
+                        Ok::<_, laravel::Error>(Json(issued.token))
+                    });
+                });
                 route.put("/password", async |auth: Auth<User>, input: Valid<NewPassword>| {
                     auth.update_password(&input.password).await?;
                     Ok::<_, laravel::Error>("changed")

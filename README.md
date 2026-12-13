@@ -28,7 +28,7 @@ routing.api(|route| {
 - **Nothing to steal at rest, nothing to leak by accident.** Only a SHA-256 hash of the secret is stored, compared in constant time. The whole token, once issued, is a `PlainSecret`: no `Display`, no `Serialize`, and `[removed]` in debug output, so it shows only where your code calls `expose()`. Its secret is drawn from the operating system, and a system without randomness fails the request instead of crashing the server.
 - **As RFC 6750 asks.** The token comes in `Authorization: Bearer`, never in the URL. A rejected request gets `WWW-Authenticate` with the reason, and every rejected token looks the same from outside.
 - **Never more than its holder.** Every request asks again whether the holder may still give the token's abilities: take a right away from a user, and their tokens lose it with the next request.
-- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits and nothing more is looked up, also when the guesses arrive at once. Issuing a token asks for the password, 6 tries a minute for each account and over the hour 20 at once, then one more every three minutes, from whatever address; a try that uses up the hour dispatches `IssuingLimitReached`, at most once an hour, so you can tell the user.
+- **Guessing stops.** After 30 failed tokens a minute from one address, that address waits and nothing more is looked up, also when the guesses arrive at once. Issuing a token asks for the password, 6 tries a minute for each account and over the hour 20 at once, then one more every three minutes, from whatever address and on whichever route of a request it is issued; a try that uses up the hour dispatches `IssuingLimitReached`, at most once an hour, so you can tell the user.
 - **Pages with your application's look.** With the `ui` feature, an Inertia page where users issue and revoke their own tokens.
 
 ## Requirements
@@ -423,6 +423,16 @@ pub async fn destroy(auth: Auth<User>, api_token: ApiToken) -> laravel::Result<R
 ```
 
 A route that binds `ApiToken` names its parameter `{api_token}`. `me.revoke_tokens()` revokes all of them at once.
+
+Put `IssuingLimit` in front of the route that issues, as the package does on its own: it counts each try before the password is checked, with the limits of `POST /api-tokens`, so guesses that arrive together can't all slip through.
+
+```rust,ignore
+use laravel_rust_api_tokens::IssuingLimit;
+
+route.post("/settings/api-tokens", api_tokens::store).middleware(IssuingLimit);
+```
+
+A token issued in a request without it, such as through laravel-rust-mcp-access, counts the same way when it is issued, after the password check. Issuing outside a request, in a job, a seeder, a console command or a test without a request, counts nothing, and neither does a token for a resource, whose issuer keeps its own limits.
 
 ## Testing
 

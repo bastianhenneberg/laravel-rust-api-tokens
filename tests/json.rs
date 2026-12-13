@@ -1,5 +1,6 @@
 //! The routes with which a signed-in user looks after their tokens, as a client that asks for JSON uses them, with
-//! or without the `ui` feature, the `management` switch in front of them, and a guest's browser.
+//! or without the `ui` feature, the `management` switch in front of them, and a guest's browser; and the limit on
+//! issuing tokens, which holds wherever a request issues one, also on the application's own routes.
 
 mod common;
 
@@ -378,6 +379,125 @@ async fn each_account_at_the_ceiling_is_told_of_its_own(app: Application) -> lar
         .collect();
     assert_eq!(told.len(), 2);
     assert!(told.contains(&ada.id) && told.contains(&bob.id));
+
+    Ok(())
+}
+
+/// Room for more tokens than the limits let through, so the limits are what stops them.
+fn many_tokens() -> Application {
+    common::configure(common::provider().max_tokens_per_holder(100)).create()
+}
+
+#[laravel::test(app = many_tokens)]
+async fn a_route_of_the_application_issues_within_the_same_limits(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let events = event::fake();
+    let issue = async || {
+        app.post("/own-tokens")
+            .header(JSON.0, JSON.1)
+            .acting_as(&ada)
+            .await
+            .status()
+            .as_u16()
+    };
+
+    for _ in 0..6 {
+        assert_eq!(issue().await, 200);
+    }
+    assert_eq!(issue().await, 429, "six a minute");
+
+    let mut issued = 6;
+    while issued < 20 {
+        app.travel(61.seconds());
+        for _ in 0..(20 - issued).min(6) {
+            assert_eq!(issue().await, 200);
+            issued += 1;
+        }
+    }
+    assert!(events.dispatched::<IssuingLimitReached>().is_empty());
+    // The hour gives one try back every three minutes: the 21st is the last.
+    assert_eq!(issue().await, 200);
+    assert_eq!(events.dispatched::<IssuingLimitReached>().len(), 1);
+    assert_eq!(issue().await, 429, "twenty at once over the hour");
+    assert_eq!(ApiToken::query().count().await?, 21);
+
+    Ok(())
+}
+
+#[laravel::test(app = many_tokens)]
+async fn the_packages_route_counts_each_try_once(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let issue = async || {
+        app.post("/settings/api-tokens")
+            .header(JSON.0, JSON.1)
+            .acting_as(&ada)
+            .json(json!({ "name": "phone", "current_password": PASSWORD }))
+            .await
+            .status()
+            .as_u16()
+    };
+
+    for _ in 0..6 {
+        assert_eq!(issue().await, 201);
+    }
+    assert_eq!(issue().await, 429);
+    assert_eq!(ApiToken::query().count().await?, 6);
+
+    Ok(())
+}
+
+#[laravel::test(app = many_tokens)]
+async fn a_route_with_the_limit_counts_password_guesses_before_checking_them(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let confirm = async |password: &str| {
+        app.post("/own-tokens/confirmed")
+            .header(JSON.0, JSON.1)
+            .acting_as(&ada)
+            .json(json!({ "name": "phone", "current_password": password }))
+            .await
+            .status()
+            .as_u16()
+    };
+
+    assert_eq!(
+        confirm(PASSWORD).await,
+        200,
+        "the route counts the try, issuing doesn't count it again"
+    );
+    for _ in 0..5 {
+        assert_eq!(confirm("guess").await, 422);
+    }
+    assert_eq!(confirm(PASSWORD).await, 429);
+    assert_eq!(ApiToken::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = many_tokens)]
+async fn a_token_for_a_resource_leaves_the_limit_to_its_issuer(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+
+    for _ in 0..7 {
+        app.post("/own-tokens/resource")
+            .header(JSON.0, JSON.1)
+            .acting_as(&ada)
+            .await
+            .assert_ok();
+    }
+    assert_eq!(ApiToken::query().count().await?, 7);
+
+    Ok(())
+}
+
+#[laravel::test(app = many_tokens)]
+async fn issuing_outside_a_request_counts_nothing(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+
+    for _ in 0..25 {
+        ada.create_token("seeded").await?;
+    }
+
+    assert_eq!(ApiToken::query().count().await?, 25);
 
     Ok(())
 }

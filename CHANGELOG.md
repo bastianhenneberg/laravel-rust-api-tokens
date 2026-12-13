@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.2 – 2026-12-13
+
+Issuing a token in a request keeps to the limits of `POST /api-tokens`, also on the application's own routes.
+
+### Upgrading
+
+1. An application that issues tokens on routes of its own now gets `429` beyond 6 a minute and 20 an hour for each
+   holder, as the package's route does; before, these routes had no limit (OWASP API4:2023, Unrestricted Resource
+   Consumption). Issuing outside a request, in jobs, seeders, console commands and tests without a request, counts
+   nothing, as do tokens for a resource.
+2. A route of your own that issues a token with the user's password puts `IssuingLimit` in front of it, so guesses
+   count before the password is checked.
+
+### Added
+
+- `IssuingLimit`, the middleware of `POST /api-tokens`, for the application's own routes that issue tokens.
+
+### Fixed
+
+- Issuing a token in a request counts toward the limits wherever it happens, such as through laravel-rust-mcp-access,
+  not only on the package's route. A request that `IssuingLimit` counted counts once.
+
 ## 0.6.1 – 2026-12-13
 
 ### Upgrading

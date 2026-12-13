@@ -14,17 +14,15 @@
 )]
 
 use laravel::hash::Password;
+use laravel::http::NoContent;
 use laravel::http::header::CACHE_CONTROL;
-use laravel::http::{Middleware, Next, NoContent};
 #[cfg(feature = "ui")]
 use laravel::inertia;
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
 use laravel::validation::ValidRequest;
 use serde::Serialize;
 
 use crate::acting::{Acting, Holders};
-use crate::events::IssuingLimitReached;
 use crate::{ApiToken, HasApiTokens};
 
 /// A new token as the form or a JSON client sends it. The password proves that whoever asks is the user: a token
@@ -44,48 +42,6 @@ pub struct TokenForm {
     /// The user's password.
     #[validate(required, current_password)]
     pub current_password: Password,
-}
-
-/// How often a user may try to issue a token, each try with their password: counted by account, wherever the tries
-/// come from, so a thief of the session guesses no faster by changing addresses (OWASP ASVS 6.3.1).
-const ISSUING_PER_MINUTE: Limit = Limit::per_minute(6);
-
-/// The ceiling over the minutes, far below ASVS's 100 an hour: 20 tries at once, then one more every three minutes.
-/// Reaching it dispatches [`IssuingLimitReached`].
-const ISSUING_PER_HOUR: Limit = Limit::per_hour(20);
-
-/// How often a holder is told they reached the ceiling: once an hour, however often a try comes back and is used up.
-const TOLD_PER_HOUR: Limit = Limit::per_hour(1);
-
-/// Counts each try to issue a token before its password is checked, so tries that arrive together can't all slip
-/// through while the first is still hashing.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct IssuingLimit;
-
-impl Middleware for IssuingLimit {
-    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        let holders = *laravel::resolve::<Holders>().await?;
-        let Some(holder) = (holders.signed_in_holder)(&request).await? else {
-            return Err(laravel::abort(401));
-        };
-
-        rate_limit::attempt(&format!("api-tokens:issue-minute:{holder}"), ISSUING_PER_MINUTE).await??;
-        let hour = rate_limit::attempt(&format!("api-tokens:issue-hour:{holder}"), ISSUING_PER_HOUR).await??;
-        if hour.remaining() == 0
-            && rate_limit::attempt(&format!("api-tokens:issue-told:{holder}"), TOLD_PER_HOUR)
-                .await?
-                .is_ok()
-        {
-            IssuingLimitReached {
-                holder_type: holder.kind,
-                holder_id: holder.id,
-            }
-            .dispatch()
-            .await?;
-        }
-
-        Ok(next.run(request).await)
-    }
 }
 
 /// The signed-in user, as the package acts for them.

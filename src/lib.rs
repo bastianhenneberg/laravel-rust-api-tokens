@@ -28,6 +28,7 @@ pub mod events;
 mod guard;
 mod holder;
 mod issue;
+mod issuing_limit;
 mod menu;
 mod messages;
 mod middleware;
@@ -55,6 +56,7 @@ pub use holder::{
     token_use_of,
 };
 pub use issue::{NewAccessToken, PendingToken};
+pub use issuing_limit::IssuingLimit;
 pub use laravel_rust_support::PlainSecret;
 pub use menu::{MenuItem, menu};
 pub use messages::{
@@ -206,18 +208,14 @@ impl ServiceProvider for ApiTokensServiceProvider {
 /// route.prefix("/settings").group(laravel_rust_api_tokens::routes);
 /// ```
 ///
-/// Issuing a token asks for the user's password and is limited for each account to 6 tries a minute and, over the
-/// hour, 20 at once and then one every three minutes, counted before the password is checked; a try that uses the hour
-/// up dispatches [`IssuingLimitReached`](events::IssuingLimitReached), at most once an hour, for the application to
-/// tell the user.
+/// Issuing a token asks for the user's password and is limited for each account by [`IssuingLimit`], counted before the
+/// password is checked.
 pub fn routes(route: &mut Router) {
     route
         .middleware((switch::while_switched_on(), Authenticate))
         .group(|route| {
             route.get("/api-tokens", tokens::index);
-            route
-                .post("/api-tokens", tokens::store)
-                .middleware(tokens::IssuingLimit);
+            route.post("/api-tokens", tokens::store).middleware(IssuingLimit);
             route.delete("/api-tokens", tokens::destroy_all);
             route.delete("/api-tokens/{api_token}", tokens::destroy);
         });

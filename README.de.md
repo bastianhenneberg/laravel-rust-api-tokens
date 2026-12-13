@@ -28,7 +28,7 @@ routing.api(|route| {
 - **Nichts zu holen in der Datenbank, nichts, was aus Versehen durchsickert.** Gespeichert wird nur ein SHA-256-Hash des Geheimnisses, verglichen in konstanter Zeit. Das ganze Token ist nach dem Ausstellen ein `PlainSecret`: kein `Display`, kein `Serialize` und `[removed]` in der Debug-Ausgabe, es erscheint also nur dort, wo dein Code `expose()` aufruft. Sein Geheimnis kommt vom Betriebssystem, und ein System ohne Zufall lässt die Anfrage scheitern, statt den Server abstürzen zu lassen.
 - **Wie RFC 6750 es verlangt.** Das Token kommt im Header `Authorization: Bearer`, nie in der URL. Eine abgewiesene Anfrage bekommt `WWW-Authenticate` mit dem Grund, und jedes abgewiesene Token sieht von außen gleich aus.
 - **Nie mehr als sein Inhaber.** Jede Anfrage fragt neu, ob der Inhaber die Fähigkeiten des Tokens noch geben darf: Nimmst du einem Benutzer ein Recht, verlieren es seine Tokens mit der nächsten Anfrage.
-- **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse, und es wird nichts mehr nachgeschlagen, auch wenn die Versuche gleichzeitig kommen. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute je Konto und über die Stunde 20 auf einmal, danach einer alle drei Minuten, von welcher Adresse auch immer; ein Versuch, der die Stunde aufbraucht, meldet `IssuingLimitReached`, höchstens einmal pro Stunde, damit du den Benutzer benachrichtigen kannst.
+- **Raten hört auf.** Nach 30 falschen Tokens in einer Minute von einer Adresse wartet diese Adresse, und es wird nichts mehr nachgeschlagen, auch wenn die Versuche gleichzeitig kommen. Wer ein Token ausstellt, bestätigt es mit dem Passwort, 6 Versuche pro Minute je Konto und über die Stunde 20 auf einmal, danach einer alle drei Minuten, von welcher Adresse und über welche Route einer Anfrage auch immer; ein Versuch, der die Stunde aufbraucht, meldet `IssuingLimitReached`, höchstens einmal pro Stunde, damit du den Benutzer benachrichtigen kannst.
 - **Eine Seite im Aussehen deiner Anwendung.** Mit dem Feature `ui` eine Inertia-Seite, auf der Benutzer ihre eigenen Tokens ausstellen und widerrufen.
 
 ## Voraussetzungen
@@ -426,6 +426,16 @@ pub async fn destroy(auth: Auth<User>, api_token: ApiToken) -> laravel::Result<R
 ```
 
 Eine Route, die `ApiToken` bindet, nennt ihren Parameter `{api_token}`. `me.revoke_tokens()` widerruft alle auf einmal.
+
+Setze `IssuingLimit` vor die Route, die ausstellt, wie das Paket vor seine eigene: Sie zählt jeden Versuch, bevor das Passwort geprüft wird, mit den Grenzen von `POST /api-tokens`, sodass gleichzeitig ankommende Rateversuche nicht alle durchrutschen.
+
+```rust,ignore
+use laravel_rust_api_tokens::IssuingLimit;
+
+route.post("/settings/api-tokens", api_tokens::store).middleware(IssuingLimit);
+```
+
+Ein Token, das eine Anfrage ohne sie ausstellt, etwa über laravel-rust-mcp-access, zählt genauso beim Ausstellen, nach der Passwortprüfung. Ausstellen außerhalb einer Anfrage, in einem Job, einem Seeder, einem Konsolenbefehl oder einem Test ohne Anfrage, zählt nicht, ebenso wenig ein Token für eine Ressource, deren Aussteller eigene Grenzen hat.
 
 ## Testen
 

@@ -15,7 +15,7 @@ use crate::messages::{ABILITY_NOT_GRANTABLE, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOK
 use crate::plain::{self, SECRET_LENGTH};
 use crate::settings::Settings;
 use crate::token::SecretHash;
-use crate::{Ability, ApiToken, HasApiTokens};
+use crate::{Ability, ApiToken, HasApiTokens, Holder};
 
 /// A token's name as its holder gives it: the framework's rules, so its messages are translated like the rest.
 #[laravel::input]
@@ -37,7 +37,8 @@ struct TokenName {
 /// characters, line separators or characters that show as blank ("The :attribute field can't contain control or
 /// invisible characters.") or with [`TOO_MANY_TOKENS`], [`UNKNOWN_ABILITY`] or [`ABILITY_NOT_GRANTABLE`] under
 /// `abilities`, [`LIFETIME_OUT_OF_RANGE`] under `expires_in_days` or `expires_in_minutes`, or when the token can't be
-/// stored.
+/// stored. In a request it counts toward the limits of [`IssuingLimit`](crate::IssuingLimit) and fails with `429`
+/// beyond them, unless that middleware counted the request already or the token is for a resource.
 #[derive(Debug)]
 #[must_use = "a token is issued only when awaited"]
 pub struct PendingToken<'a, H> {
@@ -119,6 +120,9 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
     }
 
     async fn issue(self) -> laravel::Result<NewAccessToken> {
+        if self.resource.is_none() {
+            crate::issuing_limit::count_unless_counted(&Holder::of(self.holder)?).await?;
+        }
         let settings = laravel::resolve::<Settings>().await?;
         let name = checked_name(self.name).await?;
         let abilities = granted_abilities(self.holder, self.abilities, &settings).await?;
