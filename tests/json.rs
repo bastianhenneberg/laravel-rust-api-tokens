@@ -647,3 +647,40 @@ async fn a_mark_set_by_the_application_doesnt_stop_the_counting(app: Application
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn a_try_beyond_the_hour_says_how_long_to_wait_as_well(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    for minute in 0..4 {
+        let tries = if minute < 3 { 6 } else { 3 };
+        for _ in 0..tries {
+            app.post("/settings/api-tokens")
+                .header(JSON.0, JSON.1)
+                .acting_as(&ada)
+                .json(json!({ "name": "phone", "current_password": "guess" }))
+                .await
+                .assert_unprocessable();
+        }
+        app.travel(61.seconds());
+    }
+    // Twenty at once and one back after three minutes: the 22nd try waits for the sixth minute, 116 seconds away.
+    let message = "Too many tries to issue a token. Please try again in 116 seconds.";
+
+    app.post("/own-tokens")
+        .header(JSON.0, JSON.1)
+        .acting_as(&ada)
+        .await
+        .assert_too_many_requests()
+        .assert_header("retry-after", "116")
+        .assert_json_path("errors.name", [message]);
+    let mut form = app.post("/own-tokens").acting_as(&ada).from("/profile");
+    for (name, value) in INERTIA {
+        form = form.header(name, value);
+    }
+    form.await
+        .assert_redirect_back_with_errors(&["name"])
+        .assert_invalid_messages(&[("name", message)]);
+
+    Ok(())
+}
