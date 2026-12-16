@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Documentation
+
+- The README's examples compile as doctests instead of being `ignore`d: `docs/readme-examples.md` has each one with
+  what it needs around it, and `tests/readme.rs` keeps both READMEs showing the same code. The crate ships the file,
+  so its doctests compile from the published crate too.
+
 ## 0.6.3 – 2026-12-14
 
 A try to issue a token beyond the limits tells the user how long to wait, in a form as in JSON.

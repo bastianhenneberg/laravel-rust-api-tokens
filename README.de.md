@@ -8,7 +8,7 @@ Dies ist ein Community-Paket. Es wird nicht von Laravel erstellt, gepflegt oder 
 
 **Frühe Version.** Dieses Paket ist jung, seine API kann sich bis 1.0 noch ändern. Die Versionen folgen semver: Eine Änderung, die bestehenden Code bricht, kommt mit einer neuen Minor-Version (0.x) und einem Eintrag in CHANGELOG.md. Es ist bereits in einer echten Anwendung im Einsatz. Sicherheitslücken bitte vertraulich melden, wie in [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/SECURITY.md) beschrieben.
 
-```rust,ignore
+```rust
 use laravel_rust_api_tokens::{Ability, ApiTokenGuard, HasApiTokens, RequireAbilities};
 
 pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
@@ -60,7 +60,7 @@ npx shadcn@latest add badge button checkbox dialog field input label radio-group
 
 Lege fest, welche Fähigkeiten ein Token bekommen kann, und wähle dein Präfix:
 
-```rust,ignore
+```rust
 use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
 
 pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
@@ -96,7 +96,7 @@ laravel migrate
 
 Das legt `api_tokens` an. Die Routen des Pakets fragen bei jeder Anfrage ihren [Schalter](#6-einschalten), den das Framework in der Tabelle `features` hält; eine Anwendung ohne sie beantwortet sie mit 500. Hat deine sie noch nicht, leg vor dem Migrieren ihre Migration an:
 
-```rust,ignore
+```rust
 // database/migrations/2026_01_01_000000_create_features_table.rs
 laravel::feature::table!();
 ```
@@ -105,7 +105,7 @@ laravel::feature::table!();
 
 Implementiere `HasApiTokens` für dein Benutzer-Model:
 
-```rust,ignore
+```rust
 use laravel_rust_api_tokens::{Ability, HasApiTokens, USER};
 
 impl HasApiTokens for User {
@@ -138,7 +138,7 @@ Zwei Antworten gibst immer du, ohne sie kompiliert ein `User` nicht: `may_use_to
 
 Setze auch `tokens_valid_since`, für jeden Inhaber, dessen Anmeldedaten sich ändern können: Tokens, die vor dem zurückgegebenen Zeitpunkt ausgestellt wurden, werden bei jeder Anfrage abgelehnt, etwa alle von vor dem letzten neuen Passwort. Das ist der Security Stamp von ASP.NET Identity, und RFC 9700 §4.14.2 verlangt dasselbe von den Refresh-Tokens in OAuth nach einem Passwortwechsel. Es hält, wie auch immer die Tokens den Wechsel überstanden haben: Ein Listener, der sie beim neuen Passwort widerruft, räumt nur auf und verpasst, was geschah, während er nicht lief, etwa in einem Bau der Anwendung ohne ihn. Ein Token aus genau diesem Moment, etwa direkt nach dem Wechsel in derselben Anfrage, funktioniert weiter. Die Vorgabe ist `None`, die kein Token wegen seines Alters ablehnt; setze sie also:
 
-```rust,ignore
+```rust
     async fn tokens_valid_since(&self) -> laravel::Result<Option<Timestamp>> {
         Ok(self.credentials_changed_at) // von der Anwendung geschrieben, wenn sich das Passwort ändert
     }
@@ -152,7 +152,7 @@ Eine andere Art Inhaber, etwa ein Dienstkonto, gibt ein eigenes `holder_kind` zu
 
 Welche Routen Tokens annehmen und wann Tokens enden. Setze den Guard vor deine API und die Routen des Pakets unter das Präfix deiner Einstellungen. Sie bringen `Authenticate` mit, ein Gast landet also auf deiner Login-Seite:
 
-```rust,ignore
+```rust
 use laravel::auth::Authenticate;
 use laravel_rust_api_tokens::{ApiTokenGuard, RequireAbilities};
 
@@ -170,7 +170,7 @@ routing.web(|route| {
 
 Ein neues Passwort sollte jedes Token beenden. Das Paket kennt deinen Passwortwechsel nicht, also hör darauf. Mit `laravel-rust-authentication` hörst du auf dessen `PasswordChanged`, das genau für ein neues Passwort kommt, im Profil geändert oder über einen Link gewählt:
 
-```rust,ignore
+```rust
 use laravel::event::{Event, listener};
 use laravel_rust_api_tokens::HasApiTokens;
 use laravel_rust_authentication::events::PasswordChanged;
@@ -187,7 +187,7 @@ pub async fn revoke_tokens_after_a_new_password(event: Event<PasswordChanged>) -
 
 `at_dispatch` führt ihn in der Transaktion aus, die das Passwort ändert: Beides geschieht oder keines. Ohne dieses Paket hörst du in `src/app.rs` auf das Speichern des Passworts am Model:
 
-```rust,ignore
+```rust
 use laravel::event::Event;
 use laravel::model::Updated;
 use laravel_rust_api_tokens::HasApiTokens;
@@ -211,7 +211,7 @@ Für viele Inhaber auf einmal gibt es zwei Funktionen, jede mit einer Abfrage, g
 
 Jeder Inhaber ist ein Wert, den die Abfrage bindet, und Datenbanken begrenzen, wie viele eine Abfrage binden darf (65 535 bei PostgreSQL). Gib Zehntausende Inhaber in Teilen; mehr auf einmal scheitern mit dem Fehler der Datenbank und ändern nichts.
 
-```rust,ignore
+```rust
 use laravel_rust_api_tokens::token_use_of;
 
 let used = token_use_of(&accounts).await?;
@@ -226,7 +226,7 @@ Ob ein Token alles darf, auch was die Anwendung später deklariert, sagt `token.
 
 API-Tokens wirken, solange das Feature-Flag `api_tokens` an ist, und das ist es von Anfang an. Schalte es aus, und sie sind weg: Die Routen antworten mit 404, `menu()` liefert nichts, und kein Token meldet jemanden an. Die Prüfung läuft weiter und weist jedes Token mit `401` ab, auch die von MCP-Clients und über OAuth angemeldeten Agenten; sie lässt nie eine Anfrage ungeprüft durch. Die Tokens bleiben und wirken wieder, sobald es wieder an ist:
 
-```rust,ignore
+```rust
 laravel::feature::deactivate(laravel_rust_api_tokens::management).await?;
 ```
 
@@ -240,7 +240,7 @@ Der Befehl ersetzt und entfernt nur Dateien, die mit seiner Zeile `// Generated 
 
 Damit kein Update unbemerkt bleibt, ergänze einen Test:
 
-```rust,ignore
+```rust
 #[test]
 fn the_pages_of_the_packages_are_current() {
     laravel_rust_api_tokens::assert_ui_current("resources/js");
@@ -263,7 +263,7 @@ Ein neues Token wird einmal gezeigt, aus `flash.api_token` (`name`, `plain_text_
 
 ## Tokens benutzen
 
-```rust,ignore
+```rust
 use laravel_rust_api_tokens::CurrentToken;
 
 pub async fn index(user: Authenticated<User>, token: CurrentToken) -> laravel::Result<Json<Vec<Post>>> {
@@ -290,7 +290,7 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 
 Die Grenze von 30 falschen Tokens pro Minute zählt je Adresse, wie `request.ip()` sie liefert, eine IPv6-Adresse nach ihrem /64: Ein Anbieter gibt jedem Anschluss ein ganzes /64 (RFC 4291, RFC 6177), wer rät, kann also nicht für je 30 Versuche eine neue Adresse nehmen. Darüber bekommt jedes Token `429` mit `Retry-After`, ohne nachgeschlagen zu werden, auch funktionierende, und die Grenze gibt alle zwei Sekunden einen Versuch zurück. Jedes falsche Token zählt, auch eines, das über der Grenze nachgeschlagen wurde, weil es im selben Moment wie andere kam: Nach einem Schwall bleibt eine Adresse so lange gesperrt, wie ihre Fehlversuche verlangen, etwa zwei Sekunden für jeden über der Grenze. Ein Token mit falscher Form oder Prüfsumme scheitert, ohne nachgeschlagen zu werden, und zählt nicht; ein Client, der ein kaputtes Token schickt, sperrt also niemanden aus. Außerdem werden von einer Adresse höchstens 100 Tokens gleichzeitig nachgeschlagen: Weitere im selben Moment bekommen ebenfalls `429`, auch funktionierende. Ein funktionierendes Token gibt seinen Platz zurück, wenn es nachgeschlagen ist, auch wenn sein Client währenddessen geht; nur einer, der genau in dem Moment geht, in dem sein Platz genommen wird, lässt diesen Platz über die Minute zurückkommen wie ein falsches. Clients, die von einer Adresse parallel schicken, etwa Agenten hinter einem NAT, kommen also bis zu dieser Zahl durch. Ein falsches behält seinen Platz, und die Plätze kommen über die Minute zurück, gleichzeitig geschickte Rateversuche halten also nach etwa 100 Abfragen an. Hinter einem Load Balancer oder einem anderen Proxy sag dem Framework, welchen Proxys es trauen soll, sonst teilen sich alle Clients die Adresse des Proxys, und 30 falsche Tokens von irgendwem sperren alle aus:
 
-```rust,ignore
+```rust
 .with_middleware(|middleware, _| {
     middleware.trust_proxies(["10.0.0.0/8"]); // die Netze deiner Proxys
 })
@@ -302,7 +302,7 @@ Fähigkeiten sind Konstanten, also nennen Routen, Prüfungen und Code, der Token
 
 Ein Autorisierungsserver wie [laravel-rust-oauth](https://github.com/bastianhenneberg/laravel-rust-oauth) stellt Tokens aus, die nur für eine Ressource gelten, etwa einen MCP-Endpunkt (RFC 8707), und eine Stunde:
 
-```rust,ignore
+```rust
 let issued = user.create_token("Claude Code").abilities([READ_POSTS])
     .for_resource("https://example.com/mcp")
     .expires_in_minutes(60)
@@ -384,7 +384,7 @@ Die Konsole handelt als Betreiber, der jede deklarierte Fähigkeit geben darf, e
 
 Lass das Feature `ui` aus: Dieselben Routen antworten einem eigenen Client mit JSON (siehe [Die Routen](#die-routen)), und die Rust-Funktionen bedienen eigene Seiten. Drei Handler mit schlichten HTML-Views, `resources/views/api_tokens/index.html` und `created.html`:
 
-```rust,ignore
+```rust
 use laravel::auth::Auth;
 use laravel::http::header::CACHE_CONTROL;
 use laravel::prelude::*;
@@ -429,7 +429,7 @@ Eine Route, die `ApiToken` bindet, nennt ihren Parameter `{api_token}`. `me.revo
 
 Setze `IssuingLimit` vor die Route, die ausstellt, wie das Paket vor seine eigene: Sie zählt jeden Versuch, bevor das Passwort geprüft wird, mit den Grenzen von `POST /api-tokens`, sodass gleichzeitig ankommende Rateversuche nicht alle durchrutschen.
 
-```rust,ignore
+```rust
 use laravel_rust_api_tokens::IssuingLimit;
 
 route.post("/settings/api-tokens", api_tokens::store).middleware(IssuingLimit);
@@ -445,7 +445,7 @@ Die Versuche zählen beim Inhaber des Tokens, nicht bei dem, der es ausstellt. W
 
 `acting_as` meldet einen Benutzer ohne Token an. Der Guard lässt die Anfrage also durch, aber `CurrentToken` und `RequireAbilities` finden kein Token und antworten mit 401. Teste Token-Routen mit einem echten Token:
 
-```rust,ignore
+```rust
 let token = user.create_token("test").abilities([READ_POSTS]).await?.plain_text_token.expose().to_owned();
 
 app.get("/api/posts").token(&token).await.assert_ok();
