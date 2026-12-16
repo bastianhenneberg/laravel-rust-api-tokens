@@ -98,7 +98,7 @@ pub async fn revoke(
     Ok(())
 }
 
-/// Revoke every token of a holder. A holder that doesn't exist, such as under a misspelt kind, fails instead of
+/// Revoke every token of a holder. A holder that doesn't exist, such as under a misspelled kind, fails instead of
 /// revoking nothing.
 #[command("api-tokens:revoke-all")]
 pub async fn revoke_all(

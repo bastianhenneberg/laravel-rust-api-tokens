@@ -6,7 +6,7 @@ use serde::Serialize;
 pub(crate) const EVERY_ABILITY: &str = "*";
 
 /// Something a token may be allowed to do, such as `posts:read`, declared in code like a permission, usually as a
-/// `const`. Routes and checks take the constant, so a misspelt ability doesn't compile.
+/// `const`. Routes and checks take the constant, so a misspelled ability doesn't compile.
 ///
 /// ```
 /// use laravel_rust_api_tokens::Ability;
