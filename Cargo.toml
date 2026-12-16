@@ -85,7 +85,7 @@ laravel-rust = { version = "0.3.0", default-features = false, features = [
 ] }
 # The translations an application gives the package's messages (MIT, laravel-rust-localization): the refusal of a
 # try to issue a token reaches a German form in German, seconds and all, without code of the application's.
-laravel-rust-localization = { version = "0.5.3", default-features = false }
+laravel-rust-localization = { version = "0.6.0", default-features = false }
 serde_json = "1"
 # tower (MIT), axum's own: the boot's test sends a request through the router, as a server that boots late would.
 tower = { version = "0.5", features = ["util"] }
