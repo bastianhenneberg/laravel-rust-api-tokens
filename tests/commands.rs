@@ -115,6 +115,28 @@ async fn scheduled_pruning(app: &Application) -> laravel::Result<Option<serde_js
     }))
 }
 
+// The scheduler runs a task deep in its own frames, which in a debug build take most of a test thread's 2 MiB: the
+// pruning has to run in a task of its own to get through.
+#[laravel::test(app = common::create)]
+async fn the_scheduler_deletes_expired_tokens_when_it_is_due(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    ada.create_token("expired").expires_in_days(1).await?;
+    let working = ada.create_token("working").expires_in_days(30).await?.token;
+
+    app.travel_to((laravel::now() + 3.days()).in_tz("UTC")?.start_of_day()? + 3.hours() + 17.minutes());
+    app.command("schedule:run").await.assert_successful();
+
+    let left: Vec<i64> = ApiToken::query()
+        .get()
+        .await?
+        .into_iter()
+        .map(|token| token.id)
+        .collect();
+    assert_eq!(left, [working.id]);
+
+    Ok(())
+}
+
 fn pruning_later() -> Application {
     common::configure(common::provider().keep_expired_for(2.days()).prune_daily_at("05:05")).create()
 }
