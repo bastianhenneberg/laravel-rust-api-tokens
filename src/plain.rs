@@ -6,6 +6,7 @@
 //! scanner tell a token from random text offline. Only the secret is secret.
 
 use crc::{CRC_32_ISO_HDLC, Crc};
+use laravel_rust_support::REMOVED;
 
 /// The secret's length, in letters and digits.
 pub(crate) const SECRET_LENGTH: usize = 40;
@@ -20,13 +21,23 @@ const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop
 /// CRC-32 as zlib, PNG and GitHub's tokens compute it.
 const CRC32: Crc<u32> = Crc::<u32>::new(&CRC_32_ISO_HDLC);
 
-/// The parts of a token a client sent, once its shape and checksum are right.
-#[derive(Debug, PartialEq, Eq)]
+/// The parts of a token a client sent, once its shape and checksum are right. Its debug output leaves the secret out.
+#[derive(PartialEq, Eq)]
 pub(crate) struct Presented<'a> {
     pub(crate) id: i64,
     pub(crate) secret: &'a str,
     /// Whether it came with its checksum. One without works only if it was issued without one.
     pub(crate) has_checksum: bool,
+}
+
+impl std::fmt::Debug for Presented<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Presented")
+            .field("id", &self.id)
+            .field("secret", &format_args!("{REMOVED}"))
+            .field("has_checksum", &self.has_checksum)
+            .finish()
+    }
 }
 
 /// The whole token for the holder.
@@ -102,6 +113,17 @@ mod tests {
     use super::*;
 
     const SECRET: &str = "abcdefghijABCDEFGHIJ0123456789abcdefghij";
+
+    #[test]
+    fn a_presented_token_s_debug_output_leaves_its_secret_out() {
+        let plain = compose("cm", 42, SECRET);
+        let presented = parse(&plain, WithoutChecksum::Refused).unwrap();
+
+        assert_eq!(
+            format!("{presented:?}"),
+            "Presented { id: 42, secret: [removed], has_checksum: true }"
+        );
+    }
 
     #[test]
     fn a_composed_token_parses_back_into_its_id_and_secret() {

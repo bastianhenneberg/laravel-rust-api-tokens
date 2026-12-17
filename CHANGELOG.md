@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Security
+
+- The parts of a token a request presents print without its secret in their debug output, as `SecretHash` already
+  does, so a debug line written while the guard reads a token can't carry it into a log.
+
 ## 0.7.1 – 2026-12-17
 
 ### Fixed
