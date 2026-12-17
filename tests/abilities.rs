@@ -5,6 +5,7 @@ use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::{Ability, HasApiTokens, MISSING_ABILITY};
 use serde_json::json;
+use std::sync::Mutex;
 
 #[laravel::test(app = common::create)]
 async fn a_route_needing_any_of_several_abilities_takes_a_token_with_one(app: Application) -> laravel::Result<()> {
@@ -120,10 +121,16 @@ async fn can_and_cant_say_what_a_token_may_do(_app: Application) -> laravel::Res
     Ok(())
 }
 
-/// The application as it runs in production.
+/// What the application as it runs in production reported, the error of each failure written out.
+static REPORTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The application as it runs in production, reporting into [`REPORTED`].
 fn without_debug() -> Application {
     common::configure(common::provider())
         .with_envs([("APP_DEBUG", "false")])
+        .with_errors(|errors, _| {
+            errors.report_all(|error| REPORTED.lock().unwrap().push(format!("{error:#}")));
+        })
         .create()
 }
 
@@ -144,6 +151,11 @@ async fn outside_debug_mode_the_undeclared_ability_stays_in_the_log(app: Applica
         .await
         .assert_status(500)
         .assert_dont_see("posts:delete");
+    let reported = REPORTED.lock().unwrap().clone();
+    assert!(
+        reported.iter().any(|error| error.contains("posts:delete")),
+        "{reported:?}"
+    );
 
     Ok(())
 }
