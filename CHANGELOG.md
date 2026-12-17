@@ -4,10 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.7.0 – 2026-12-17
+
+The package runs on `laravel-rust` 0.4, which closes several request and WebSocket memory amplification paths, and
+every example in its documentation compiles.
+
+### Upgrading
+
+1. This release requires laravel-rust 0.4. Upgrade the application to laravel-rust 0.4 first and raise this
+   dependency to `0.7` in the same step: an application on laravel-rust 0.4 can't use a package built for 0.3. With
+   `ui`, raise `laravel-rust-wayfinder` to 0.4 as well and run `laravel api-tokens:ui`.
+2. `ApiTokenGuard` implements the framework's `RequestGuard`, whose `user` takes `&mut Request` since laravel-rust
+   0.4. Routes behind `Authenticate::via::<ApiTokenGuard<User>>()` change nothing; code that calls
+   `ApiTokenGuard::user` itself passes `&mut request`.
+
+### Changed
+
+- Requires `laravel-rust` 0.4, and with `ui` `laravel-rust-wayfinder` 0.4.
+- `forget_token_holder`, `revoke_tokens`, `revoke_tokens_of` and `revoke_tokens_held_by` box their transaction, so
+  the future an application awaits stays small, and clippy's `large_futures` doesn't ask the application to box it.
 
 ### Documentation
 
+- The examples in the API documentation compile as doctests instead of being `ignore`d, with what they need around
+  them in hidden lines.
 - The README's examples compile as doctests instead of being `ignore`d: `docs/readme-examples.md` has each one with
   what it needs around it, and `tests/readme.rs` keeps both READMEs showing the same code. The crate ships the file,
   so its doctests compile from the published crate too.

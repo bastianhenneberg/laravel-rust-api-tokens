@@ -11,11 +11,24 @@ use crate::settings::Settings;
 
 /// Lets a request through only when its token has the abilities a route needs; put it after the guard.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/posts.rs"));
+/// # use laravel::auth::Authenticate;
+/// # use laravel_rust_api_tokens::{Ability, ApiTokenGuard, RequireAbilities};
+/// # const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
+/// # const WRITE_POSTS: Ability = Ability::new("posts:write", "Write posts");
+/// # fn main() {
+/// # laravel::Application::configure().with_routing(|routing, _| {
+/// # routing.api(|route| {
 /// route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
 ///     route.get("/posts", posts::index).middleware(RequireAbilities::any([READ_POSTS, WRITE_POSTS]));
 ///     route.post("/posts", posts::store).middleware(RequireAbilities::all([WRITE_POSTS]));
 /// });
+/// # });
+/// # });
+/// # }
 /// ```
 ///
 /// A token without them gets `403` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` (RFC 6750

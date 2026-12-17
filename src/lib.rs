@@ -78,12 +78,19 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// Registers the package's table, its guard for the holder type `U`, its commands and the application's choices;
 /// add it in the app's `with_providers`.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+/// # use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
+/// # fn main() {
+/// # laravel::Application::configure().with_providers(|providers| {
 /// providers.add(
 ///     ApiTokensServiceProvider::new::<User>()
 ///         .prefix("cm")
 ///         .abilities(Abilities::new([Ability::new("posts:read", "Read posts").preselected()])),
 /// );
+/// # });
+/// # }
 /// ```
 #[derive(Debug)]
 pub struct ApiTokensServiceProvider {
@@ -205,8 +212,14 @@ impl ServiceProvider for ApiTokensServiceProvider {
 /// They answer while [`management`] is on, and bring the framework's `Authenticate` with them: a guest is sent to the
 /// login page and comes back afterwards. Mount them under the prefix of the application's own settings:
 ///
-/// ```ignore
+/// ```no_run
+/// # fn main() {
+/// # laravel::Application::configure().with_routing(|routing, _| {
+/// # routing.web(|route| {
 /// route.prefix("/settings").group(laravel_rust_api_tokens::routes);
+/// # });
+/// # });
+/// # }
 /// ```
 ///
 /// Issuing a token asks for the user's password and is limited for each account by [`IssuingLimit`], counted before the

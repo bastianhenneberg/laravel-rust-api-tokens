@@ -17,7 +17,14 @@ pub const USER: &str = "user";
 /// Whoever holds API tokens. Implement it on the application's `User`, and on any other kind of holder, such as a
 /// service account, with a [kind](HasApiTokens::holder_kind) of its own.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # use laravel_rust_api_tokens::{Ability, HasApiTokens};
+/// # impl User {
+/// #     async fn has_permission(&self, _name: &str) -> laravel::Result<bool> {
+/// #         Ok(true)
+/// #     }
+/// # }
 /// impl HasApiTokens for User {
 ///     type Key = u64;
 ///
@@ -40,6 +47,7 @@ pub const USER: &str = "user";
 ///         self.has_permission(ability.name()).await
 ///     }
 /// }
+/// # fn main() {}
 /// ```
 ///
 /// Whether the tokens work and what they may do are always the application's answers: a holder without
@@ -149,10 +157,29 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// `None` by default, which refuses no token for its age. Set it for any holder whose credentials can change, from
     /// a column the application writes when they do, and keep it cheap:
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+    /// # use laravel::time::Timestamp;
+    /// # use laravel_rust_api_tokens::{Ability, HasApiTokens};
+    /// # impl HasApiTokens for User {
+    /// #     type Key = u64;
+    /// #     async fn find_token_holder(_kind: &str, _id: u64) -> laravel::Result<Option<Self>> {
+    /// #         Ok(None)
+    /// #     }
+    /// #     fn token_holder_id(&self) -> u64 {
+    /// #         self.id
+    /// #     }
+    /// #     async fn may_use_tokens(&self) -> laravel::Result<bool> {
+    /// #         Ok(true)
+    /// #     }
+    /// #     async fn may_grant(&self, _ability: &Ability) -> laravel::Result<bool> {
+    /// #         Ok(true)
+    /// #     }
     /// async fn tokens_valid_since(&self) -> laravel::Result<Option<Timestamp>> {
     ///     Ok(self.credentials_changed_at)
     /// }
+    /// # }
+    /// # fn main() {}
     /// ```
     fn tokens_valid_since(&self) -> impl Future<Output = laravel::Result<Option<Timestamp>>> + Send {
         std::future::ready(Ok(None))
@@ -185,10 +212,18 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
 
     /// A new token named `name`, such as "iPhone", issued when awaited.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+    /// # use laravel_rust_api_tokens::{Ability, HasApiTokens};
+    /// # const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
+    /// # async fn issue(user: User) -> laravel::Result<()> {
     /// let issued = user.create_token("iPhone").abilities([READ_POSTS]).expires_in_days(30).await?;
     ///
     /// issued.plain_text_token.expose(); // show it once
+    /// # Ok(())
+    /// # }
+    /// # fn main() {}
     /// ```
     fn create_token(&self, name: impl Into<String>) -> PendingToken<'_, Self> {
         PendingToken::new(self, name.into())
@@ -214,12 +249,20 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// Call it in the transaction that deletes the holder, so the holder and all that was kept for it are gone
     /// together, or none of it is.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+    /// # use laravel::db;
+    /// # use laravel_rust_api_tokens::HasApiTokens;
+    /// # async fn delete(user: User) -> laravel::Result<()> {
     /// db::transaction(async |_| {
     ///     user.forget_token_holder().await?;
     ///     user.delete().await
     /// })
     /// .await?;
+    /// # Ok(())
+    /// # }
+    /// # fn main() {}
     /// ```
     fn forget_token_holder(&self) -> impl Future<Output = laravel::Result<u64>> + Send {
         let kind = self.holder_kind();
@@ -227,7 +270,7 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
         async move {
             let holder_id = stored_holder_id(self)?;
 
-            db::transaction(async |_| {
+            Box::pin(db::transaction(async |_| {
                 let revoked = self.revoke_tokens().await?;
                 TokenHolderDeleted {
                     holder_type: kind.to_owned(),
@@ -237,7 +280,7 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
                 .await?;
 
                 Ok(revoked)
-            })
+            }))
             .await
         }
     }
@@ -288,10 +331,17 @@ impl Holder {
     /// [`find_token_holder`](HasApiTokens::find_token_holder), and only when the one found says it is of this kind
     /// with this key. `None` for a key that doesn't fit `H`'s.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+    /// # use laravel_rust_api_tokens::ApiToken;
+    /// # async fn holder_of(token: ApiToken) -> laravel::Result<Option<User>> {
     /// let Some(user) = token.holder().find::<User>().await? else {
     ///     return Ok(None);
     /// };
+    /// # Ok(Some(user))
+    /// # }
+    /// # fn main() {}
     /// ```
     ///
     /// # Errors
@@ -372,12 +422,39 @@ pub struct TokenUse {
 /// A query binds one value for each holder, and databases limit how many it may bind: 65 535 on PostgreSQL. Give
 /// tens of thousands of holders in parts; more at once fail with the database's error and change nothing.
 ///
-/// ```ignore
+/// ```no_run
+/// # use laravel_rust_api_tokens::{Ability, HasApiTokens, token_use_of};
+/// # struct Account {
+/// #     id: i64,
+/// #     name: String,
+/// # }
+/// # impl HasApiTokens for Account {
+/// #     type Key = i64;
+/// #     async fn find_token_holder(_kind: &str, _id: i64) -> laravel::Result<Option<Self>> {
+/// #         Ok(None)
+/// #     }
+/// #     fn holder_kind(&self) -> &'static str {
+/// #         "account"
+/// #     }
+/// #     fn token_holder_id(&self) -> i64 {
+/// #         self.id
+/// #     }
+/// #     async fn may_use_tokens(&self) -> laravel::Result<bool> {
+/// #         Ok(true)
+/// #     }
+/// #     async fn may_grant(&self, _ability: &Ability) -> laravel::Result<bool> {
+/// #         Ok(false)
+/// #     }
+/// # }
+/// # async fn list(accounts: Vec<Account>) -> laravel::Result<()> {
 /// let used = token_use_of(&accounts).await?;
 ///
 /// for (account, used) in accounts.iter().zip(used) {
 ///     println!("{}: {} tokens, last used {:?}", account.name, used.count, used.last_used_at);
 /// }
+/// # Ok(())
+/// # }
+/// # fn main() {}
 /// ```
 ///
 /// # Errors
@@ -419,9 +496,17 @@ pub async fn token_use_of<H: HasApiTokens>(holders: &[H]) -> laravel::Result<Vec
 /// A query binds one value for each holder, and databases limit how many it may bind: 65 535 on PostgreSQL. Give
 /// tens of thousands of holders in parts; more at once fail with the database's error and change nothing.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+/// # use laravel::prelude::*;
+/// # use laravel_rust_api_tokens::revoke_tokens_of;
+/// # async fn revoke() -> laravel::Result<()> {
 /// let inactive = User::query().filter(User::is_active.eq(false)).get().await?;
 /// revoke_tokens_of(&inactive).await?;
+/// # Ok(())
+/// # }
+/// # fn main() {}
 /// ```
 ///
 /// # Errors
@@ -454,7 +539,7 @@ pub async fn revoke_tokens_held_by(holder: &Holder) -> laravel::Result<u64> {
 /// They are read under a lock and deleted by key, so the events name exactly the tokens deleted: one issued meanwhile
 /// stays, and of two revoking the same tokens at once, the second waits and finds none.
 pub(crate) async fn revoke_where(selected: db::Condition) -> laravel::Result<u64> {
-    db::transaction(async |_| {
+    Box::pin(db::transaction(async |_| {
         let tokens = ApiToken::query()
             .filter(selected.clone())
             .order_by(ApiToken::id)
@@ -490,7 +575,7 @@ pub(crate) async fn revoke_where(selected: db::Condition) -> laravel::Result<u64
         }
 
         Ok(revoked)
-    })
+    }))
     .await
 }
 

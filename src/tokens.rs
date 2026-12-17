@@ -7,7 +7,8 @@
 //!
 //! With the `ui` feature, a browser gets the page, and after a change the page gets `flash.toast`:
 //! `{ "type": "success", "message": … }` with a key of the package's own wording, such as `api-tokens.created`, for
-//! the application to translate and show. After issuing, `flash.api_token` holds the new token's `name` and `plain_text_token`, once.
+//! the application to translate and show. After issuing, `flash.api_token` holds the new token's `name` and
+//! `plain_text_token`, once.
 #![expect(
     clippy::missing_errors_doc,
     reason = "route handlers: their errors become HTTP responses, not something a caller handles"

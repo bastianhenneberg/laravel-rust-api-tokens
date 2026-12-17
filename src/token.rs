@@ -122,7 +122,8 @@ impl ApiToken {
     }
 
     /// Revokes the token: it stops working at once, and its row is gone. Deleted as a model, so that listeners of
-    /// [`Deleted<ApiToken>`](laravel::model::Deleted) hear of it, and told as [`TokensRevoked`] in the same transaction.
+    /// [`Deleted<ApiToken>`](laravel::model::Deleted) hear of it, and told as [`TokensRevoked`] in the same
+    /// transaction.
     ///
     /// # Errors
     ///

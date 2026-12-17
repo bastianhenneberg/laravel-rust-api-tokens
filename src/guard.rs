@@ -31,13 +31,26 @@ const FAILED_ATTEMPTS: u32 = 30;
 /// The request guard for routes that take API tokens: put it in front of them with the framework's
 /// `Authenticate::via`, and `Authenticated<User>` is the token's holder.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+/// # mod users {
+/// #     pub async fn me() -> &'static str {
+/// #         "{}"
+/// #     }
+/// # }
 /// use laravel::auth::Authenticate;
 /// use laravel_rust_api_tokens::ApiTokenGuard;
 ///
+/// # fn main() {
+/// # laravel::Application::configure().with_routing(|routing, _| {
+/// # routing.api(|route| {
 /// route.middleware(Authenticate::via::<ApiTokenGuard<User>>()).group(|route| {
 ///     route.get("/me", users::me);
 /// });
+/// # });
+/// # });
+/// # }
 /// ```
 ///
 /// A request without a token gets `401` with `WWW-Authenticate: Bearer`; one whose token doesn't work, for any
@@ -62,7 +75,7 @@ impl<U> std::fmt::Debug for ApiTokenGuard<U> {
 impl<U: HasApiTokens + Authenticatable> RequestGuard for ApiTokenGuard<U> {
     type User = U;
 
-    async fn user(&self, request: &Request) -> laravel::Result<Option<U>> {
+    async fn user(&self, request: &mut Request) -> laravel::Result<Option<U>> {
         match authenticate::<U>(request).await? {
             Ok(authenticated) => Ok(Some(authenticated.holder)),
             Err(rejection) => Err(rejection.into_error()),

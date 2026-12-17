@@ -29,7 +29,8 @@ const ISSUING_PER_HOUR: Limit = Limit::per_hour(20);
 /// How often a holder is told they reached the ceiling: once an hour, however often a try comes back and is used up.
 const TOLD_PER_HOUR: Limit = Limit::per_hour(1);
 
-/// Limits how often the signed-in user may try to issue a token, counting each try before the route checks the password.
+/// Limits how often the signed-in user may try to issue a token, counting each try before the route checks the
+/// password.
 ///
 /// Tries that arrive together can't all slip through while the first is still hashing: 6 a minute and, over the hour,
 /// 20 at once and then one every three minutes, for each account. Every try counts, also one that fails at the
@@ -40,8 +41,22 @@ const TOLD_PER_HOUR: Limit = Limit::per_hour(1);
 /// The package's own `POST /api-tokens` has it. Put it on a route of your own that issues a token with the user's
 /// password, such as a form in the profile:
 ///
-/// ```ignore
+/// ```no_run
+/// # mod profile {
+/// #     pub mod tokens {
+/// #         pub async fn store() -> &'static str {
+/// #             "{}"
+/// #         }
+/// #     }
+/// # }
+/// # use laravel_rust_api_tokens::IssuingLimit;
+/// # fn main() {
+/// # laravel::Application::configure().with_routing(|routing, _| {
+/// # routing.web(|route| {
 /// route.post("/profile/tokens", profile::tokens::store).middleware(IssuingLimit);
+/// # });
+/// # });
+/// # }
 /// ```
 ///
 /// A request it counted issues its tokens without counting them again. Without it, every token a request issues
