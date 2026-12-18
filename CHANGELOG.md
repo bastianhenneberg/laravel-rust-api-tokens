@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.7.3 – 2026-12-18
+
+### Documentation
+
+- The README is short: what the package does, a quick start, what to do when Laravel for Rust ships its own tokens and
+  its status, with a note at the top that this is a community package, not made by Laravel. The reference moved to the
+  guide on docs.rs (`docs/guide.md`, the crate documentation), whose examples compile as doctests; the German messages
+  are listed there.
+- The crate metadata links the documentation and says it is a community package.
+- The quick start first names what the package needs, with Laravel for Rust 0.4 and Rust 1.99, and its steps run in
+  the order shown.
+
 ## 0.7.2 – 2026-12-17
 
 ### Security
@@ -214,9 +226,9 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 - Failed tokens and lookups at once count an IPv6 client by its /64 instead of its single address: a provider hands
   each client a whole /64 (RFC 4291, RFC 6177), so a guesser could take a fresh address for every 30 guesses. IPv4
   addresses count as before.
-- The page command, the stored SHA-256 and its constant-time comparison come from `laravel-rust-support`, which all
-  Laravel for Rust packages share; `sha2`, `subtle` and `hex` are no longer direct dependencies. Nothing changes in
-  how tokens are stored: existing tokens keep working.
+- The page command, the stored SHA-256 and its constant-time comparison come from `laravel-rust-support`, which all of
+  this author's packages share; `sha2`, `subtle` and `hex` are no longer direct dependencies. Nothing changes in how
+  tokens are stored: existing tokens keep working.
 - `laravel api-tokens:ui` and `assert_ui_current` keep their messages. Where they differ: a file the command can't
   write, read or remove is an error line and exit code 1, as a missing component is, instead of failing the command;
   a file where the command needs a folder is named as in the way, instead of failing with "Not a directory"; a page
