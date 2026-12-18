@@ -56,7 +56,7 @@ A try to issue a token beyond the limits tells the user how long to wait, in a f
 ### Upgrading
 
 1. Translate the two new messages, `api_tokens_issuing_throttled` and `api_tokens_issuing_throttled_one_second`, under
-   `validation.<name>`, keeping `:seconds` (README.de.md has the German ones). Untranslated, they come in English.
+   `validation.<name>`, keeping `:seconds` (the guide has the German ones). Untranslated, they come in English.
 2. A JSON client beyond the limits still gets `429` with `Retry-After`, now with the message and `errors.name` in the
    body instead of "Too Many Attempts.", and without the `X-RateLimit-*` headers. A browser form gets `422` and goes
    back with the message under `name`, where it got an error page with `429` before.
@@ -124,7 +124,7 @@ a session, the page's props are typed in Rust, and issuing a token has a ceiling
 4. `revoke_tokens_held_by` takes a `&Holder`: `revoke_tokens_held_by(&Holder::new(kind, id))`.
 5. `MenuItem` is laravel-rust-support's, re-exported here: it has the same fields, but is made with `MenuItem::new`.
 6. Translate the messages under `validation.<name>`, by the names in `MESSAGES` such as `api_tokens_too_many_tokens`,
-   no longer by their English text (README, Translations).
+   no longer by their English text (the guide on docs.rs, Translations).
 7. With `ui`, the application needs laravel-rust-wayfinder 0.3 with its `WayfinderServiceProvider`: the page imports
    its props from `@/wayfinder/pages`. Run `laravel api-tokens:ui`, then `laravel wayfinder:generate`.
 8. `POST /api-tokens` allows each account 20 tries at once over the hour, then one every three minutes, besides the 6

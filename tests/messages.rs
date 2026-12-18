@@ -3,10 +3,10 @@
 use laravel_rust_api_tokens::MESSAGES;
 
 #[laravel::test]
-fn the_german_readme_translates_every_message_by_its_name() {
-    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.de.md")).unwrap_or_default();
+fn the_guide_translates_every_message_into_german_by_its_name() {
+    let guide = include_str!("../docs/guide.md");
 
     for (name, text) in MESSAGES {
-        assert!(readme.contains(&format!("\"{name}\": \"")), "{name}: {text}");
+        assert!(guide.contains(&format!("\"{name}\": \"")), "{name}: {text}");
     }
 }
