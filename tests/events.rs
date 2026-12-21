@@ -93,6 +93,26 @@ async fn every_way_of_revoking_tells_the_tokens_of_each_holder(_app: Application
 }
 
 #[laravel::test(app = common::create)]
+async fn revoking_a_holder_by_kind_and_key_leaves_another_kind_with_the_same_key(
+    _app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let robot = Robot::numbered(ada.id);
+    let phone = ada.create_token("Phone").await?.token;
+    robot.create_token("Arm").await?;
+    let events = event::fake();
+
+    let revoked_count = revoke_tokens_held_by(&Holder::new("robot", robot.0.cast_signed())).await?;
+
+    assert_eq!(revoked_count, 1);
+    assert_eq!(revoked(&events), [("robot".to_owned(), ada.id, names(&["Arm"]))]);
+    let left: Vec<i64> = ApiToken::query().get().await?.iter().map(|token| token.id).collect();
+    assert_eq!(left, [phone.id]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn revoking_one_token_still_deletes_it_as_a_model(_app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let phone = ada.create_token("Phone").await?.token;
