@@ -29,7 +29,7 @@ npx shadcn@latest add badge button checkbox dialog field input label radio-group
 
 # 2. Register the provider
 
-Declare the abilities a token may get, and choose your prefix:
+Declare the abilities a token may get:
 
 ```rust,no_run
 # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
@@ -45,13 +45,15 @@ Application::configure()
     .with_providers(|providers| {
         providers.add(
             ApiTokensServiceProvider::new::<User>()
-                .prefix("blog")
                 .abilities(Abilities::new([READ_POSTS, WRITE_POSTS])),
         );
     })
 # ;
 # }
 ```
+
+Every token begins with `lrt`, as in `lrt_42_…`. Secret scanners look for that prefix, so give your application one of
+its own that tells its tokens apart: `.prefix("blog")` makes them `blog_42_…`.
 
 | Option | Default | What it does |
 | --- | --- | --- |

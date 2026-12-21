@@ -21,7 +21,6 @@ Application::configure()
     .with_providers(|providers| {
         providers.add(
             ApiTokensServiceProvider::new::<User>()
-                .prefix("blog")
                 .abilities(Abilities::new([READ_POSTS, WRITE_POSTS])),
         );
     })

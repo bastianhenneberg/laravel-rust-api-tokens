@@ -93,7 +93,6 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// # laravel::Application::configure().with_providers(|providers| {
 /// providers.add(
 ///     ApiTokensServiceProvider::new::<User>()
-///         .prefix("cm")
 ///         .abilities(Abilities::new([Ability::new("posts:read", "Read posts").preselected()])),
 /// );
 /// # });
@@ -119,7 +118,7 @@ impl ApiTokensServiceProvider {
         }
     }
 
-    /// How every token begins, such as `cm` for `cm_42_…`: 1 to 16 lowercase letters and digits, `lrt` unless set.
+    /// How every token begins, `lrt` as in `lrt_42_…` unless set: 1 to 16 lowercase letters and digits.
     /// Secret scanners look for it, so pick one that tells your application's tokens apart. Changing it later ends no
     /// token: the checksum covers the prefix a token was issued with.
     #[must_use]

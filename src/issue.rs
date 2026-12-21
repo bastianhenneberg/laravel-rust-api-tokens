@@ -261,7 +261,7 @@ impl<'a, H: HasApiTokens> IntoFuture for PendingToken<'a, H> {
 pub struct NewAccessToken {
     /// The token as stored.
     pub token: ApiToken,
-    /// The whole token for the client, such as `cm_42_…`. Show it once: it can't be read again. Only
+    /// The whole token for the client, such as `lrt_42_…`. Show it once: it can't be read again. Only
     /// [`expose`](PlainSecret::expose) shows it; its debug output is `PlainSecret([removed])`.
     pub plain_text_token: PlainSecret,
 }

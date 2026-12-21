@@ -39,7 +39,7 @@ who may use tokens and which abilities they may give. For the page (`ui`) you ne
 cargo add laravel-rust-api-tokens --features ui
 ```
 
-Declare the abilities a token may get, choose your prefix and register the provider:
+Declare the abilities a token may get and register the provider:
 
 ```rust
 use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
@@ -51,11 +51,13 @@ Application::configure()
     .with_providers(|providers| {
         providers.add(
             ApiTokensServiceProvider::new::<User>()
-                .prefix("blog")
                 .abilities(Abilities::new([READ_POSTS, WRITE_POSTS])),
         );
     })
 ```
+
+Every token begins with `lrt`, as in `lrt_42_…`. Secret scanners look for that prefix, so give your application one of
+its own that tells its tokens apart: `.prefix("blog")` on the provider makes them `blog_42_…`.
 
 ```sh
 laravel api-tokens:ui        # writes the page into resources/js

@@ -40,7 +40,7 @@ eine eigene `DataTable`-Komponente, die die Seite über `<ApiTokensUi DataTable=
 cargo add laravel-rust-api-tokens --features ui
 ```
 
-Die Fähigkeiten festlegen, die ein Token bekommen kann, das eigene Präfix wählen und den Provider eintragen:
+Die Fähigkeiten festlegen, die ein Token bekommen kann, und den Provider eintragen:
 
 ```rust
 use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
@@ -52,11 +52,13 @@ Application::configure()
     .with_providers(|providers| {
         providers.add(
             ApiTokensServiceProvider::new::<User>()
-                .prefix("blog")
                 .abilities(Abilities::new([READ_POSTS, WRITE_POSTS])),
         );
     })
 ```
+
+Jedes Token beginnt mit `lrt`, etwa `lrt_42_…`. Secret-Scanner suchen nach diesem Präfix, also gib deiner Anwendung ein
+eigenes, an dem man ihre Tokens erkennt: `.prefix("blog")` am Provider macht daraus `blog_42_…`.
 
 ```sh
 laravel api-tokens:ui        # schreibt die Seite nach resources/js
