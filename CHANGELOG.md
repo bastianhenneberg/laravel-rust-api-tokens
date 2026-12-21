@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.7.4 – 2026-12-21
+
+### Documentation
+
+- The examples keep the default prefix `lrt`, which matches the `lrt_42_…` they show; the quick start set `blog` and
+  the provider's example `cm`. A sentence next to them says that secret scanners look for the prefix and how
+  `.prefix(..)` sets one that tells an application's tokens apart.
+
 ## 0.7.3 – 2026-12-18
 
 ### Documentation
