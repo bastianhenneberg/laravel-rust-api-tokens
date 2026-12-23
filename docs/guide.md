@@ -1,7 +1,7 @@
 # Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.4 with a database driver, and the `features` table (`laravel::feature::table!()`), where the
+- `laravel-rust` 0.5 with a database driver, and the `features` table (`laravel::feature::table!()`), where the
   package's switch is kept. PostgreSQL, MySQL 8.4, MariaDB 11.8 and SQLite are tested.
 
 | Feature | Default | What it does |

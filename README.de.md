@@ -30,10 +30,10 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und be
 
 ## Schnellstart
 
-Laravel for Rust 0.4 · Rust 1.99. Du brauchst einen Datenbanktreiber, die Tabelle `features` des Frameworks
+Laravel for Rust 0.5 · Rust 1.99. Du brauchst einen Datenbanktreiber, die Tabelle `features` des Frameworks
 (`laravel::feature::table!()`), die eine neue Anwendung nicht hat, und ein User-Model, das `HasApiTokens` implementiert:
 wer Tokens nutzen darf und welche Fähigkeiten er geben darf. Für die Seite (`ui`) brauchst du Inertia mit React,
-`laravel-rust-wayfinder` 0.4 mit seinem Provider, die shadcn/ui-Komponenten, die `laravel api-tokens:ui` nennt, und
+`laravel-rust-wayfinder` 0.5 mit seinem Provider, die shadcn/ui-Komponenten, die `laravel api-tokens:ui` nennt, und
 eine eigene `DataTable`-Komponente, die die Seite über `<ApiTokensUi DataTable={…}>` bekommt.
 
 ```sh
@@ -88,7 +88,7 @@ deutschen Übersetzungen.
 
 ## Falls Laravel for Rust Tokens mitbringt
 
-Laravel for Rust 0.4 zeigt, wie man einen eigenen Guard für Bearer-Tokens schreibt, hat aber keine Tokens zum
+Laravel for Rust 0.5 zeigt, wie man einen eigenen Guard für Bearer-Tokens schreibt, hat aber keine Tokens zum
 Ausstellen. Ein erster Entwurf, [laravel/rust-framework#268](https://github.com/laravel/rust-framework/pull/268), wurde
 ohne Merge geschlossen. Bringt das Framework eigene Tokens:
 

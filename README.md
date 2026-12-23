@@ -29,10 +29,10 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 
 ## Quick start
 
-Laravel for Rust 0.4 · Rust 1.99. You need a database driver, the framework's `features` table
+Laravel for Rust 0.5 · Rust 1.99. You need a database driver, the framework's `features` table
 (`laravel::feature::table!()`), which a new application doesn't have, and a user model that implements `HasApiTokens`:
 who may use tokens and which abilities they may give. For the page (`ui`) you need Inertia with React,
-`laravel-rust-wayfinder` 0.4 with its provider, the shadcn/ui components `laravel api-tokens:ui` names, and a
+`laravel-rust-wayfinder` 0.5 with its provider, the shadcn/ui components `laravel api-tokens:ui` names, and a
 `DataTable` component of your own, handed to the page with `<ApiTokensUi DataTable={…}>`.
 
 ```sh
@@ -86,7 +86,7 @@ on a new password, the page, the routes, the console and the German translations
 
 ## If Laravel for Rust ships tokens
 
-Laravel for Rust 0.4 shows how to write a bearer-token guard of your own, but has no tokens to issue. A first
+Laravel for Rust 0.5 shows how to write a bearer-token guard of your own, but has no tokens to issue. A first
 proposal, [laravel/rust-framework#268](https://github.com/laravel/rust-framework/pull/268), was closed without being
 merged. If the framework ships tokens of its own:
 

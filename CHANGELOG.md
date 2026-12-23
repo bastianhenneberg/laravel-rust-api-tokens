@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.8.0 – 2026-12-23
+
+The package runs on `laravel-rust` 0.5, with `laravel-rust-wayfinder` 0.5 for its pages.
+
+### Upgrading
+
+This release requires laravel-rust 0.5. Upgrade the application to laravel-rust 0.5 first, as its `docs/upgrade.md`
+describes, and raise this dependency to `0.8` in the same step: an application on laravel-rust 0.5 can't use a package
+built for 0.4. With `ui`, raise `laravel-rust-wayfinder` to 0.5 as well and run `laravel api-tokens:ui`. Nothing else
+changes in the application.
+
+### Changed
+
+- `api-tokens:prune-expired` deletes the tokens itself again instead of in a task it started for that. laravel-rust
+  0.5 keeps large futures off the stack in debug builds, so a scheduled run no longer overflows it.
+
 ## 0.7.4 – 2026-12-21
 
 ### Documentation
