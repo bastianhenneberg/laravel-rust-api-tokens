@@ -394,12 +394,12 @@ fn has_token_in_url(request: &Request) -> bool {
 pub struct CurrentToken(ApiToken);
 
 impl CurrentToken {
-    /// Revokes the token, such as when its client signs out.
+    /// Revokes the token, such as when its client signs out. Returns whether this call did, as [`ApiToken::revoke`].
     ///
     /// # Errors
     ///
     /// When the token can't be deleted.
-    pub async fn revoke(self) -> laravel::Result<()> {
+    pub async fn revoke(self) -> laravel::Result<bool> {
         self.0.revoke().await
     }
 

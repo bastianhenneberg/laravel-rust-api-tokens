@@ -71,8 +71,8 @@ async fn every_way_of_revoking_tells_the_tokens_of_each_holder(_app: Application
     robot.create_token("Arm").await?;
     let events = event::fake();
 
-    phone.clone().revoke().await?;
-    phone.revoke().await?;
+    assert!(phone.clone().revoke().await?);
+    assert!(!phone.revoke().await?, "it was gone already");
     ada.revoke_tokens().await?;
     ada.revoke_tokens().await?;
     revoke_tokens_held_by(&Holder::new("robot", robot.0.cast_signed())).await?;

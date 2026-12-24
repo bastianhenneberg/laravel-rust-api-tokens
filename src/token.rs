@@ -125,10 +125,13 @@ impl ApiToken {
     /// [`Deleted<ApiToken>`](laravel::model::Deleted) hear of it, and told as [`TokensRevoked`] in the same
     /// transaction.
     ///
+    /// Returns whether this call revoked it: `false` when it was gone already, such as revoked by another request at the
+    /// same moment. A log of who revoked what asks that, in the same transaction, so that two at once leave one entry.
+    ///
     /// # Errors
     ///
     /// When it can't be deleted, or a listener of the event in the transaction fails.
-    pub async fn revoke(self) -> laravel::Result<()> {
+    pub async fn revoke(self) -> laravel::Result<bool> {
         db::transaction(async |_| {
             let Some(token) = ApiToken::query()
                 .filter(ApiToken::id.eq(self.id))
@@ -136,7 +139,7 @@ impl ApiToken {
                 .first()
                 .await?
             else {
-                return Ok(());
+                return Ok(false);
             };
             let revoked = TokensRevoked {
                 holder_type: token.holder_type.clone(),
@@ -148,8 +151,9 @@ impl ApiToken {
                 }],
             };
             token.delete().await?;
+            revoked.dispatch().await?;
 
-            revoked.dispatch().await
+            Ok(true)
         })
         .await
     }
