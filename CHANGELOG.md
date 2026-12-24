@@ -4,6 +4,65 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.9.0 – 2026-12-24
+
+A route can take a token or the session, revoking says whether it did, and the package's messages come with their German
+translation.
+
+### Upgrading
+
+Raise this dependency to `0.9`. With `ui`, run `laravel api-tokens:ui`, then `laravel wayfinder:generate`, as after
+every update. An application that uses `laravel-rust-oauth` raises it to 0.11 in the same step, and
+`laravel-rust-mcp-access` to 0.13.
+
+An application that collects the menu entries of several of this author's packages in one list raises them in the same
+step: `MenuItem` is one type only where they use the same `laravel-rust-support`, here 0.2.
+
+1. `ApiTokenGuard` finds nobody in a request without a token instead of failing. A route with the guard alone answers as
+   before, `401` with `WWW-Authenticate: Bearer`; a browser reads a line of plain text there instead of the error page.
+   Without a token the message is the framework's own, in English, as for every guest.
+2. Look at routes that name the guard with `.or_session()`, `.or::<…>()` or `.optional()`: what comes after it now has
+   its turn, where a request without a token ended with `401`. A token that is misshapen, wrong, expired, in the URL or
+   sent twice still ends the request and never falls back to the session. On a route with `.or_session()` a browser
+   without either is sent to the login page; API clients send `Accept: application/json`.
+3. Code that calls `ApiTokenGuard::user` itself gets `Ok(None)` for a request without a token.
+4. `ApiToken::revoke` and `CurrentToken::revoke` return `laravel::Result<bool>`: `false` when the token was gone
+   already. A function that ended in `token.revoke().await` and returned `laravel::Result<()>` ends in
+   `token.revoke().await?; Ok(())`.
+5. `MESSAGES` is gone. Delete the translations under `validation.api_tokens_…`: German comes with the package. For
+   another language or your own wording, add the English text to your `lang/<locale>.json`, which wins over the
+   package's. The language is the framework's, `APP_LOCALE` or `lang::set_locale`, which laravel-rust-localization sets
+   from 0.8.1 on.
+
+### Added
+
+- `Authenticate::via::<ApiTokenGuard<User>>().or_session()`: a route for the application's own pages and for tokens. The
+  guide shows it.
+- The German translation of every message, `lang/de.json`, looked up by the framework.
+
+### Changed
+
+- `MenuItem` and `PlainSecret` are from `laravel-rust-support` 0.2, as in this author's other packages from now on.
+- `ApiToken::revoke` and `CurrentToken::revoke` say whether this call revoked the token. A log of revocations asks that
+  in the same transaction, so two at once leave one entry.
+- Failed tokens count by the framework's `request.ip_network()`, the same networks as before.
+
+### Fixed
+
+- The pages find an application's own wording, and the labels of its abilities that are keys of a translation, with
+  `laravel-rust-localization` 0.9 too, which shares every text by its whole key instead of by groups. Earlier versions
+  work as before.
+
+### Removed
+
+- `MESSAGES`, the names to translate the messages under.
+
+### Documentation
+
+- The example that deletes a holder with `forget_token_holder` tries its transaction again when the database ends it for
+  a conflict with a request of that holder.
+- The READMEs name what the framework's own tokens, merged but not released yet, will bring.
+
 ## 0.8.0 – 2026-12-23
 
 The package runs on `laravel-rust` 0.5, with `laravel-rust-wayfinder` 0.5 for its pages.
