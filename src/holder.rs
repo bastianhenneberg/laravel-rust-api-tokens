@@ -247,7 +247,8 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// were.
     ///
     /// Call it in the transaction that deletes the holder, so the holder and all that was kept for it are gone
-    /// together, or none of it is.
+    /// together, or none of it is. Let that transaction try again: on MySQL and MariaDB a token request of the holder's
+    /// OAuth client at the same moment can deadlock with it, as the two find the same token by different indexes.
     ///
     /// ```no_run
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
@@ -255,9 +256,9 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// # use laravel::db;
     /// # use laravel_rust_api_tokens::HasApiTokens;
     /// # async fn delete(user: User) -> laravel::Result<()> {
-    /// db::transaction(async |_| {
+    /// db::transaction_with_attempts(3, async |_| {
     ///     user.forget_token_holder().await?;
-    ///     user.delete().await
+    ///     user.clone().delete().await
     /// })
     /// .await?;
     /// # Ok(())
