@@ -372,6 +372,28 @@ pub async fn logout(token: CurrentToken) -> laravel::Result<NoContent> {
 # fn main() {}
 ```
 
+A route your own pages call as well takes a token or the session. Put it where it has one, such as in `routing.web`, and
+chain `.or_session()`; `.optional()` lets a request without a token in as a guest:
+
+```rust,no_run
+# include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+# include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+# include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/posts.rs"));
+# use laravel::auth::Authenticate;
+# use laravel_rust_api_tokens::ApiTokenGuard;
+# fn main() {
+# laravel::Application::configure().with_routing(|routing, _| {
+routing.web(|route| {
+    route.get("/posts", posts::index).middleware(Authenticate::via::<ApiTokenGuard<User>>().or_session());
+});
+# });
+# }
+```
+
+There a guest is sent to the login page, as on every route with a session. Only a request without a token falls through:
+one whose token is refused is answered as below, also when its session would let it in. `RequireAbilities` asks for a
+token's abilities, so it refuses a request the session let in.
+
 `CurrentToken` is the token the request came with; `current_token()` asks for it anywhere in the request. Its id is in
 the request's context as `api_token_id`, so it reaches your logs and those of the jobs the request dispatches. The token
 itself stays with the request: in a queued job `current_token()` is `None`, and nothing written into the context lets a
@@ -379,7 +401,7 @@ request in.
 
 | The request | The answer |
 | --- | --- |
-| No token | 401, `WWW-Authenticate: Bearer` |
+| No token, on a route without a session | 401, `WWW-Authenticate: Bearer`, a browser too |
 | A token that is misshapen, unknown, wrong, expired, revoked, or whose holder is gone or may not use tokens | 401, `WWW-Authenticate: Bearer error="invalid_token"` |
 | A token in the URL (`?access_token=`, or `?token=` with one of the package's tokens), or more than one `Authorization` header | 400, `WWW-Authenticate: Bearer error="invalid_request"` |
 | A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
@@ -670,7 +692,8 @@ what to do.
 
 # Limitations
 
-- **No cookies.** Tokens are for programs and devices; a single-page application of your own signs in with the session.
+- **No cookies.** Tokens are for programs and devices; a single-page application of your own signs in with the session,
+  which a route takes besides tokens with [`.or_session()`](#5-what-only-your-application-knows).
 - **One holder type per guard.** A route takes the tokens of one kind of holder.
 - **The limit on a holder's tokens holds per database.** Tokens are counted and stored in one transaction, under an
   advisory lock for the holder on PostgreSQL and a lock on the holder's tokens and the gap after them on MySQL and

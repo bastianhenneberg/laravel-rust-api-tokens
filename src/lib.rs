@@ -201,6 +201,7 @@ impl ServiceProvider for ApiTokensServiceProvider {
         app.instance(self.settings.clone());
         app.instance(self.holders);
         (self.register_guard)(app);
+        guard::challenge_requests_without_a_token(app.errors());
         issuing_limit::answer_json_clients_with_429(app.errors());
         app.schedule()
             .command("api-tokens:prune-expired")

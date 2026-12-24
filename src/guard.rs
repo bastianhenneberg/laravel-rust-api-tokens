@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use laravel::auth::{Authenticatable, RequestGuard};
 use laravel::cache;
-use laravel::context::Context;
+use laravel::context::{self, Context};
 use laravel::db::Json;
+use laravel::errors::Errors;
 use laravel::feature;
 use laravel::http::header::{AUTHORIZATION, RETRY_AFTER, WWW_AUTHENTICATE};
 use laravel::prelude::*;
@@ -23,6 +24,9 @@ use crate::{Ability, ApiToken, HasApiTokens};
 /// Where the request's token is noted for its log lines, and those of the jobs it dispatches: its id, never the
 /// secret.
 const TOKEN_IN_LOGS: &str = "api_token_id";
+
+/// Notes in the request's hidden context that the guard found no token, for the error handler.
+const NO_TOKEN: &str = "api-tokens.no-token";
 
 /// Failed attempts allowed per address and minute before the guard stops looking tokens up.
 const FAILED_ATTEMPTS: u32 = 30;
@@ -52,9 +56,13 @@ const FAILED_ATTEMPTS: u32 = 30;
 /// # }
 /// ```
 ///
-/// A request without a token gets `401` with `WWW-Authenticate: Bearer`; one whose token doesn't work, for any
-/// reason, `401` with `Bearer error="invalid_token"`; one with a token in the URL or more than one `Authorization`
-/// header, `400` with `Bearer error="invalid_request"`. After 30 failed attempts in a minute from one address, `429`.
+/// A request without a token gets `401` with `WWW-Authenticate: Bearer`, a browser too: an API sends nobody to the
+/// login page. One whose token doesn't work, for any reason, gets `401` with `Bearer error="invalid_token"`; one with
+/// a token in the URL or more than one `Authorization` header, `400` with `Bearer error="invalid_request"`. After 30
+/// failed attempts in a minute from one address, `429`.
+///
+/// Only a request without a token falls through to what the route allows besides, `.or_session()`, `.or::<…>()` or
+/// `.optional()`. One whose token is refused ends there, whoever its session belongs to.
 pub struct ApiTokenGuard<U>(PhantomData<fn() -> U>);
 
 impl<U> Default for ApiTokenGuard<U> {
@@ -77,9 +85,37 @@ impl<U: HasApiTokens + Authenticatable> RequestGuard for ApiTokenGuard<U> {
     async fn user(&self, request: &mut Request) -> laravel::Result<Option<U>> {
         match authenticate::<U>(request).await? {
             Ok(authenticated) => Ok(Some(authenticated.holder)),
+            Err(Rejection::Missing) => {
+                context::add_hidden(NO_TOKEN, true);
+                Ok(None)
+            }
             Err(rejection) => Err(rejection.into_error()),
         }
     }
+}
+
+/// Answers a request the guard found no token in, and nobody else let in, with the challenge RFC 6750 §3 asks for. The
+/// framework refuses it as a guest, without `WWW-Authenticate` and, for a browser, with a redirect to the login page.
+/// A route with a session keeps the framework's answer: its guests do sign in there.
+///
+/// Remove it when `Authenticate::via` lets a guard name the challenge of a request it finds nobody in.
+pub(crate) fn challenge_requests_without_a_token(errors: &mut Errors) {
+    errors.respond(|response, error, request| {
+        let is_refused_for_want_of_a_token = error.status() == StatusCode::UNAUTHORIZED
+            && request.session().is_err()
+            && Context::current().is_some()
+            && context::get_hidden(NO_TOKEN) == Some(true);
+        if !is_refused_for_want_of_a_token || response.headers().contains_key(WWW_AUTHENTICATE) {
+            return response;
+        }
+
+        let response = if response.status().is_redirection() {
+            (StatusCode::UNAUTHORIZED, UNAUTHENTICATED).into_response()
+        } else {
+            response
+        };
+        response.with_header(WWW_AUTHENTICATE, "Bearer")
+    });
 }
 
 /// A token that works and its holder.
@@ -207,7 +243,7 @@ async fn authenticate_at<U: HasApiTokens>(
 
     authentication.token.mark_used().await?;
     authentication.token.abilities = Json(still_given(&authentication, &settings).await?);
-    laravel::context::add(TOKEN_IN_LOGS, authentication.token.id);
+    context::add(TOKEN_IN_LOGS, authentication.token.id);
     *let_in().await.lock().unwrap_or_else(PoisonError::into_inner) = Some(authentication.token.clone());
 
     Ok(Ok(authentication))

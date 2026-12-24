@@ -177,6 +177,11 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
                     },
                 );
                 route
+                    .get("/greeting", async |user: Option<Authenticated<User>>| {
+                        user.map_or_else(|| "Hello, guest".to_owned(), |user| format!("Hello, {}", user.name))
+                    })
+                    .middleware(Authenticate::via::<ApiTokenGuard<User>>().optional());
+                route
                     .middleware(Authenticate::via::<ApiTokenGuard<User>>())
                     .group(|route| {
                         route.get("/me", async |user: Authenticated<User>| Json(user.0));
@@ -201,6 +206,13 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
             });
             routing.web(|route| {
                 route.get("/login", login);
+                route.post("/sign-in/{user}", async |auth: Auth<User>, user: User| {
+                    auth.login(&user).await?;
+                    Ok::<_, laravel::Error>("signed in")
+                });
+                route
+                    .get("/me", async |user: Authenticated<User>| Json(user.0))
+                    .middleware(Authenticate::via::<ApiTokenGuard<User>>().or_session());
                 route.prefix("/settings").group(laravel_rust_api_tokens::routes);
                 route.middleware(Authenticate).group(own_tokens);
                 route.put("/password", async |auth: Auth<User>, input: Valid<NewPassword>| {

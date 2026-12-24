@@ -59,6 +59,86 @@ async fn a_request_without_a_token_is_asked_for_one(app: Application) -> laravel
 }
 
 #[laravel::test(app = common::create)]
+async fn a_route_that_takes_the_session_too_lets_a_signed_in_user_in_without_a_token(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let bobs = token_for(&bob, &[]).await?;
+    let signed_in = app.post(format!("/sign-in/{}", ada.id)).await;
+
+    app.get("/me")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_ok()
+        .assert_json(json!({ "id": ada.id, "name": "Ada" }));
+    // A token comes before the session.
+    app.get("/me")
+        .with_cookies_from(&signed_in)
+        .token(&bobs)
+        .await
+        .assert_ok()
+        .assert_json(json!({ "id": bob.id, "name": "Bob" }));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_refused_token_never_falls_back_to_the_session(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let signed_in = app.post(format!("/sign-in/{}", ada.id)).await;
+
+    for wrong in ["nonsense".to_owned(), guess()] {
+        assert_invalid_token(
+            &app.get("/me")
+                .header("accept", "application/json")
+                .with_cookies_from(&signed_in)
+                .token(&wrong)
+                .await,
+        );
+    }
+    app.get("/me?access_token=nonsense")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_status(StatusCode::BAD_REQUEST);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_guest_of_a_route_that_takes_the_session_too_is_sent_to_the_login_page(
+    app: Application,
+) -> laravel::Result<()> {
+    app.get("/me")
+        .header("accept", "text/html")
+        .await
+        .assert_redirect_to("/login");
+    app.get("/me")
+        .header("accept", "application/json")
+        .await
+        .assert_unauthorized()
+        .assert_json(json!({ "message": UNAUTHENTICATED }));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_optional_token_may_be_missing_but_not_wrong(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let token = token_for(&ada, &[]).await?;
+
+    app.get("/api/greeting").await.assert_ok().assert_see("Hello, guest");
+    app.get("/api/greeting")
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_see("Hello, Ada");
+    assert_invalid_token(&app.get("/api/greeting").token(guess()).await);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_working_token_acts_as_its_holder(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let token = token_for(&ada, &[]).await?;
