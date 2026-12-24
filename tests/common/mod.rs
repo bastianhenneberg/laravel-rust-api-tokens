@@ -8,8 +8,10 @@ use laravel::auth::{Auth, Authenticatable, Authenticate, RememberToken};
 use laravel::event::Event;
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::{Password, PasswordHash};
+use laravel::http::Next;
 #[cfg(feature = "ui")]
 use laravel::inertia;
+use laravel::lang;
 use laravel::model::{self, Updated, create, model};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -18,10 +20,9 @@ use laravel::validation::ValidRequest;
 use laravel::view::Html;
 use laravel_rust_api_tokens::tokens::TokenForm;
 use laravel_rust_api_tokens::{
-    Abilities, Ability, ApiTokenGuard, ApiTokensServiceProvider, CurrentToken, HasApiTokens, IssuingLimit, MESSAGES,
+    Abilities, Ability, ApiTokenGuard, ApiTokensServiceProvider, CurrentToken, HasApiTokens, IssuingLimit,
     RequireAbilities, USER,
 };
-use laravel_rust_localization::{LocalizationConfig, LocalizationExt as _};
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
@@ -143,7 +144,9 @@ pub fn provider() -> ApiTokensServiceProvider {
 
 pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
     Application::configure()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        // Not the crate's own directory, whose `lang` the application would read as its own: the German texts must come
+        // from the package.
+        .for_testing(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))
         .with_migrations(migrations())
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
@@ -154,7 +157,6 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
             #[cfg(feature = "ui")]
             providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new());
         })
-        .with_localization_config(translations)
         .with_events(|events, _| {
             // What the README tells an application to do: a new password ends every token.
             events.listen(async |event: Event<Updated<User>>| {
@@ -222,12 +224,11 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
             });
         })
         .with_middleware(|middleware, _| {
+            middleware.append(localize);
             #[cfg(feature = "ui")]
             middleware.web(|web| {
                 web.append(inertia::middleware(Pages));
             });
-            #[cfg(not(feature = "ui"))]
-            let _ = middleware;
         })
         .with_envs([
             ("DB_CONNECTION", "postgres"),
@@ -269,12 +270,14 @@ fn own_tokens(route: &mut Router) {
     });
 }
 
-/// The package's messages translated as an application does, from `tests/lang`.
-fn translations(localization: &mut LocalizationConfig) {
-    localization.lang_path = "tests/lang".into();
-    for (name, template) in MESSAGES {
-        localization.add_validation_template(*name, *template);
+/// Answers in the language the client asks for.
+#[laravel::http::middleware]
+async fn localize(request: Request, next: Next) -> Response {
+    if let Some(language) = request.header("accept-language") {
+        lang::set_locale(language);
     }
+
+    next.run(request).await
 }
 
 /// Where `Authenticate` sends a guest's browser.

@@ -3,6 +3,7 @@
 use std::pin::Pin;
 
 use laravel::db::{self, Driver, Json};
+use laravel::lang;
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::{Validate, invalid};
@@ -138,7 +139,7 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
             if resource.is_none()
                 && working_tokens_locked(holder_type, holder_id).await? >= settings.max_tokens_per_holder
             {
-                invalid!(name => TOO_MANY_TOKENS);
+                invalid!(name => lang::get!(TOO_MANY_TOKENS));
             }
 
             let secret = random_token(SECRET_LENGTH)?;
@@ -192,7 +193,7 @@ async fn granted_abilities(
             asked.extend(settings.abilities.iter().copied());
         } else {
             let Some(declared) = settings.abilities.find(name) else {
-                invalid!(abilities => UNKNOWN_ABILITY);
+                invalid!(abilities => lang::get!(UNKNOWN_ABILITY));
             };
             asked.push(*declared);
         }
@@ -200,7 +201,7 @@ async fn granted_abilities(
     asked.sort_unstable_by_key(Ability::name);
     asked.dedup();
     if crate::holder::granted(holder, &asked).await?.len() != asked.len() {
-        invalid!(abilities => ABILITY_NOT_GRANTABLE);
+        invalid!(abilities => lang::get!(ABILITY_NOT_GRANTABLE));
     }
 
     Ok(names)
@@ -212,11 +213,11 @@ fn checked_lifetime(asked: Option<Lifetime>, settings: &Settings) -> laravel::Re
 
     Ok(match asked.unwrap_or(Lifetime::Days(settings.lifetime_days)) {
         Lifetime::Days(days) if days == 0 || days > settings.max_lifetime_days => {
-            invalid!(expires_in_days => LIFETIME_OUT_OF_RANGE);
+            invalid!(expires_in_days => lang::get!(LIFETIME_OUT_OF_RANGE));
         }
         Lifetime::Days(days) => i64::from(days).days(),
         Lifetime::Minutes(minutes) if minutes == 0 || minutes > longest_in_minutes => {
-            invalid!(expires_in_minutes => LIFETIME_OUT_OF_RANGE);
+            invalid!(expires_in_minutes => lang::get!(LIFETIME_OUT_OF_RANGE));
         }
         Lifetime::Minutes(minutes) => i64::from(minutes).minutes(),
     })

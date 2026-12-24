@@ -13,6 +13,7 @@ categories = ["authentication", "web-programming"]
 include = [
     "/src/**",
     "/database/**",
+    "/lang/**",
     "/resources/js/pages/vendor/**",
     "/resources/js/vendor/**",
     "/build.rs",
@@ -65,7 +66,7 @@ crc = "3.4"
 # Comes with the framework already: the JSON answers, the stored abilities and the Inertia props.
 serde = { version = "1", features = ["derive"] }
 # What this author's packages share (MIT, laravel-rust-support; RustCrypto's sha2, dalek's subtle, hex and
-# getrandom, all in the framework's tree already): the page command, the menu item, the messages, and a token's secret
+# getrandom, all in the framework's tree already): the page command, the menu item, and a token's secret
 # drawn without panicking and held out of every log, stored as SHA-256 and compared in constant time. The framework
 # hashes passwords with bcrypt, which is meant to be slow; a random secret of 238 bits needs no slow hash.
 laravel-rust-support = "0.1.2"
@@ -86,9 +87,6 @@ laravel-rust = { version = "0.5.0", default-features = false, features = [
     "database-mysql",
     "database-sqlite",
 ] }
-# The translations an application gives the package's messages (MIT, laravel-rust-localization): the refusal of a
-# try to issue a token reaches a German form in German, seconds and all, without code of the application's.
-laravel-rust-localization = { version = "0.8.0", default-features = false }
 serde_json = "1"
 # tower (MIT), axum's own: the boot's test sends a request through the router, as a server that boots late would.
 tower = { version = "0.5", features = ["util"] }

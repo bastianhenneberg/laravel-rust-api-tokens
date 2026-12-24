@@ -661,27 +661,18 @@ app.get("/api/posts").token(&token).await.assert_ok();
 
 # Translations
 
-The package's errors are English sentences. `MESSAGES` lists every one of them by a name with the package's prefix, such
-as `api_tokens_too_many_tokens`: translate them under `validation.<name>`, by these names, not by their text, so a
-reworded message keeps its translation. Your translations can take the list instead of a copy, and a test of yours
-notices a message an update adds. A translation keeps a placeholder such as `:seconds`, which the message fills in. In
-German, for `lang/de/validation.json`:
+The package's messages are English sentences and come with a German translation, which the framework uses while the
+current language is German: `APP_LOCALE=de`, or `lang::set_locale("de")` for a request. For another language, or your own
+wording, add the English text to your application's `lang/<locale>.json`; your file wins over the package's:
 
-<!-- messages:de -->
 ```json
 {
-    "api_tokens_unauthenticated": "Nicht angemeldet.",
-    "api_tokens_token_in_url": "Schicke das Token im Authorization-Header, nicht in der URL.",
-    "api_tokens_several_tokens": "Schicke genau einen Authorization-Header.",
-    "api_tokens_missing_ability": "Das Token darf das nicht.",
-    "api_tokens_too_many_tokens": "Es gibt schon so viele Tokens wie erlaubt. Widerrufe zuerst eines.",
-    "api_tokens_issuing_throttled": "Zu viele Versuche, ein Token auszustellen. Bitte versuche es in :seconds Sekunden erneut.",
-    "api_tokens_issuing_throttled_one_second": "Zu viele Versuche, ein Token auszustellen. Bitte versuche es in 1 Sekunde erneut.",
-    "api_tokens_unknown_ability": "Diese Fähigkeit gibt es nicht.",
-    "api_tokens_ability_not_grantable": "Du darfst einem Token diese Fähigkeit nicht geben.",
-    "api_tokens_lifetime_out_of_range": "Wähle eine Laufzeit, die die Anwendung erlaubt."
+    "The token may not do this.": "Dieses Token hat dafür nicht genug Rechte."
 }
 ```
+
+[`lang/de.json`](https://github.com/bastianhenneberg/laravel-rust-api-tokens/blob/main/lang/de.json) lists every text
+there is to translate.
 
 # Updating
 

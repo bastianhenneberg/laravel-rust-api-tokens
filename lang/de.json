@@ -1,0 +1,14 @@
+{
+    "Choose a lifetime the application allows.": "Wähle eine Laufzeit, die die Anwendung erlaubt.",
+    "Send one Authorization header.": "Schicke genau einen Authorization-Header.",
+    "Send the token in the Authorization header, not in the URL.": "Schicke das Token im Authorization-Header, nicht in der URL.",
+    "The token may not do this.": "Das Token darf das nicht.",
+    "There are as many tokens as allowed. Revoke one first.": "Es gibt schon so viele Tokens wie erlaubt. Widerrufe zuerst eines.",
+    "This ability doesn't exist.": "Diese Fähigkeit gibt es nicht.",
+    "Too many tries to issue a token. Please try again in :seconds seconds.": {
+        "one": "Zu viele Versuche, ein Token auszustellen. Bitte versuche es in 1 Sekunde erneut.",
+        "other": "Zu viele Versuche, ein Token auszustellen. Bitte versuche es in :seconds Sekunden erneut."
+    },
+    "Unauthenticated.": "Nicht angemeldet.",
+    "You may not give a token this ability.": "Du darfst einem Token diese Fähigkeit nicht geben."
+}

@@ -9,6 +9,7 @@ use laravel::context::Context;
 use laravel::errors::Errors;
 use laravel::http::header::RETRY_AFTER;
 use laravel::http::{Middleware, Next};
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit, TooManyAttempts};
 use laravel::validation::InvalidInput;
@@ -119,8 +120,7 @@ async fn count_try(holder: &Holder) -> laravel::Result<()> {
 }
 
 /// A try beyond the limits, refused as invalid input under `name`: the framework sends a browser form back with the
-/// message, and an application that translates the package's messages shows it in the user's language. The
-/// [`TriedTooOften`] around it tells [`answer_json_clients_with_429`] which invalid input it is.
+/// message. The [`TriedTooOften`] around it tells [`answer_json_clients_with_429`] which invalid input it is.
 fn refused(too_many: &TooManyAttempts) -> laravel::Error {
     let tried = TriedTooOften::waiting(too_many.retry_after().into());
     let invalid = InvalidInput::new().with("name", tried.message());
@@ -159,17 +159,20 @@ impl TriedTooOften {
         }
     }
 
+    /// What the holder reads, in the current language.
     fn message(&self) -> String {
-        match self.seconds {
-            1 => ISSUING_THROTTLED_ONE_SECOND.to_owned(),
-            seconds => ISSUING_THROTTLED.replace(":seconds", &seconds.to_string()),
-        }
+        lang::choice!(
+            self.seconds,
+            ISSUING_THROTTLED_ONE_SECOND,
+            ISSUING_THROTTLED,
+            seconds = self.seconds,
+        )
     }
 }
 
 impl fmt::Display for TriedTooOften {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message())
+        write!(f, "too many tries to issue a token, the next one in {}s", self.seconds)
     }
 }
 
@@ -189,19 +192,5 @@ mod tests {
         assert_eq!(seconds(1), 1);
         assert_eq!(seconds(1_001), 2);
         assert_eq!(seconds(60_000), 60);
-    }
-
-    #[test]
-    fn one_second_is_said_in_the_singular() {
-        let message = |seconds| TriedTooOften { seconds }.message();
-
-        assert_eq!(
-            message(1),
-            "Too many tries to issue a token. Please try again in 1 second."
-        );
-        assert_eq!(
-            message(42),
-            "Too many tries to issue a token. Please try again in 42 seconds."
-        );
     }
 }

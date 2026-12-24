@@ -10,6 +10,7 @@ use laravel::db::Json;
 use laravel::errors::Errors;
 use laravel::feature;
 use laravel::http::header::{AUTHORIZATION, RETRY_AFTER, WWW_AUTHENTICATE};
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::task;
@@ -110,7 +111,7 @@ pub(crate) fn challenge_requests_without_a_token(errors: &mut Errors) {
         }
 
         let response = if response.status().is_redirection() {
-            (StatusCode::UNAUTHORIZED, UNAUTHENTICATED).into_response()
+            (StatusCode::UNAUTHORIZED, lang::get!(UNAUTHENTICATED)).into_response()
         } else {
             response
         };
@@ -154,7 +155,7 @@ impl Rejection {
             Rejection::SeveralHeaders => (400, SEVERAL_TOKENS, r#"Bearer error="invalid_request""#),
         };
 
-        laravel::abort_with(status, message).with_header(WWW_AUTHENTICATE, challenge)
+        laravel::abort_with(status, lang::get!(message)).with_header(WWW_AUTHENTICATE, challenge)
     }
 }
 

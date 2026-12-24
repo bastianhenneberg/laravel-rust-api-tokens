@@ -67,8 +67,8 @@ pub use issuing_limit::IssuingLimit;
 pub use laravel_rust_support::PlainSecret;
 pub use menu::{MenuItem, menu};
 pub use messages::{
-    ABILITY_NOT_GRANTABLE, ISSUING_THROTTLED, ISSUING_THROTTLED_ONE_SECOND, LIFETIME_OUT_OF_RANGE, MESSAGES,
-    MISSING_ABILITY, SEVERAL_TOKENS, TOKEN_IN_URL, TOO_MANY_TOKENS, UNAUTHENTICATED, UNKNOWN_ABILITY,
+    ABILITY_NOT_GRANTABLE, ISSUING_THROTTLED, ISSUING_THROTTLED_ONE_SECOND, LIFETIME_OUT_OF_RANGE, MISSING_ABILITY,
+    SEVERAL_TOKENS, TOKEN_IN_URL, TOO_MANY_TOKENS, UNAUTHENTICATED, UNKNOWN_ABILITY,
 };
 pub use middleware::RequireAbilities;
 pub use switch::management;
@@ -197,6 +197,7 @@ impl ApiTokensServiceProvider {
 impl ServiceProvider for ApiTokensServiceProvider {
     fn register(&self, app: &mut Registrar) {
         app.migrations().add(migrations());
+        app.translations(laravel::embed!("lang"));
         app.discover(env!("CARGO_CRATE_NAME"));
         app.instance(self.settings.clone());
         app.instance(self.holders);

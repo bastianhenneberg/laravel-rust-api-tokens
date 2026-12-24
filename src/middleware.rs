@@ -2,6 +2,7 @@
 
 use laravel::http::header::WWW_AUTHENTICATE;
 use laravel::http::{Middleware, Next};
+use laravel::lang;
 use laravel::prelude::*;
 
 use crate::Ability;
@@ -98,7 +99,7 @@ impl Middleware for RequireAbilities {
         if !allowed {
             let names: Vec<&str> = self.abilities.iter().map(Ability::name).collect();
             let challenge = format!(r#"Bearer error="insufficient_scope", scope="{}""#, names.join(" "));
-            return Err(laravel::abort_with(403, MISSING_ABILITY).with_header(WWW_AUTHENTICATE, challenge));
+            return Err(laravel::abort_with(403, lang::get!(MISSING_ABILITY)).with_header(WWW_AUTHENTICATE, challenge));
         }
 
         Ok(next.run(request).await)

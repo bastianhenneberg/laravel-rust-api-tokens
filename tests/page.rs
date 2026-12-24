@@ -12,9 +12,16 @@ use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens, assert_ui_current};
 use serde_json::json;
 
+/// The test application where the page is, so the types are generated for it.
+fn in_the_crates_directory() -> Application {
+    common::configure(common::provider())
+        .with_env("APP_BASE_PATH", env!("CARGO_MANIFEST_DIR"))
+        .create()
+}
+
 /// The TypeScript the page reads its props from, as `wayfinder:generate` writes it into an application: checked in at
 /// `resources/js/wayfinder`, so the page is type-checked here. `API_TOKENS_BLESS=1` writes it anew.
-#[laravel::test(app = common::create)]
+#[laravel::test(app = in_the_crates_directory)]
 async fn the_types_of_the_page_are_current(app: Application) -> laravel::Result<()> {
     let command = if std::env::var_os("API_TOKENS_BLESS").is_some() {
         "wayfinder:generate"
