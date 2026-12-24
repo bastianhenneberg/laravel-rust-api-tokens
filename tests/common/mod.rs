@@ -206,6 +206,12 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
                         });
                     });
             });
+            // Neither in `web` nor in `api`, where the framework sends a guest's browser to the login page.
+            routing.routes(|route| {
+                route
+                    .get("/feed", async |user: Authenticated<User>| Json(user.0))
+                    .middleware(Authenticate::via::<ApiTokenGuard<User>>());
+            });
             routing.web(|route| {
                 route.get("/login", login);
                 route.post("/sign-in/{user}", async |auth: Auth<User>, user: User| {

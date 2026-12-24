@@ -55,6 +55,14 @@ async fn a_request_without_a_token_is_asked_for_one(app: Application) -> laravel
         .assert_unauthorized()
         .assert_header("www-authenticate", "Bearer");
 
+    // And on a route of neither group, which the framework would answer with a redirect there.
+    app.get("/feed")
+        .header("accept", "text/html")
+        .await
+        .assert_unauthorized()
+        .assert_header("www-authenticate", "Bearer")
+        .assert_see(UNAUTHENTICATED);
+
     Ok(())
 }
 
