@@ -88,12 +88,21 @@ deutschen Übersetzungen.
 
 ## Falls Laravel for Rust Tokens mitbringt
 
-Laravel for Rust 0.5 zeigt, wie man einen eigenen Guard für Bearer-Tokens schreibt, hat aber keine Tokens zum
-Ausstellen. Ein erster Entwurf, [laravel/rust-framework#268](https://github.com/laravel/rust-framework/pull/268), wurde
-ohne Merge geschlossen. Bringt das Framework eigene Tokens:
+Laravel for Rust 0.5 hat keine Tokens zum Ausstellen. Persönliche Zugriffstokens sind für eine spätere Version
+aufgenommen ([laravel/rust-framework#1435](https://github.com/laravel/rust-framework/pull/1435)): gehasht, mit
+Fähigkeiten, einem optionalen Ablauf und denselben `WWW-Authenticate: Bearer`-Antworten wie hier. Für eine Anwendung,
+die nicht mehr braucht, sind sie die einfachere Wahl. Im aufgenommenen Stand fehlt ihnen, was dieses Paket hinzufügt:
+
+- Jedes Token läuft ab, und keines darf mehr als sein Inhaber in diesem Moment.
+- Ein neues Passwort kann sie beenden, und ein gesperrter Inhaber wird abgewiesen.
+- Raten wird gebremst, und ein Token in der URL oder ein zweiter `Authorization`-Header wird abgelehnt.
+- Auch Dienstkonten können Tokens haben, ein Token lässt sich an eine Ressource binden, und es gibt eine Seite zum
+  Verwalten.
+
+Sobald die Version des Frameworks da ist:
 
 - Hier ausgestellte Tokens lassen sich nicht übernehmen: Gespeichert ist nur ein Hash jedes Geheimnisses, und die Tokens
-  des Entwurfs haben ein anderes Format. Die Inhaber stellen neue Tokens aus, und die alten laufen in ihrer Laufzeit
+  des Frameworks haben ein anderes Format. Die Inhaber stellen neue Tokens aus, und die alten laufen in ihrer Laufzeit
   ab, ab Werk nach höchstens 365 Tagen.
 - `laravel-rust-oauth` und `laravel-rust-mcp-access` bauen auf diesem Paket auf und ziehen mit um.
 

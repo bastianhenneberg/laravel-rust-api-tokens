@@ -86,11 +86,19 @@ on a new password, the page, the routes, the console and the German translations
 
 ## If Laravel for Rust ships tokens
 
-Laravel for Rust 0.5 shows how to write a bearer-token guard of your own, but has no tokens to issue. A first
-proposal, [laravel/rust-framework#268](https://github.com/laravel/rust-framework/pull/268), was closed without being
-merged. If the framework ships tokens of its own:
+Laravel for Rust 0.5 has no tokens to issue. Personal access tokens are merged for a later version
+([laravel/rust-framework#1435](https://github.com/laravel/rust-framework/pull/1435)): hashed, with abilities, an optional
+expiry and the same `WWW-Authenticate: Bearer` challenges as here. For an application that needs no more, they are the
+simpler choice. As merged, they don't do what this package adds:
 
-- Tokens issued here can't be carried over: only a hash of each secret is stored, and the proposal's tokens have
+- Every token expires, and one never does more than its holder may at that moment.
+- A new password can end them, and a holder who is barred is turned away.
+- Guessing is slowed down, and a token in the URL or a second `Authorization` header is refused.
+- Service accounts can hold tokens, a token can be bound to one resource, and there is a page to manage them.
+
+When the framework's version is out:
+
+- Tokens issued here can't be carried over: only a hash of each secret is stored, and the framework's tokens have
   another format. Holders issue new tokens, and the old ones run out within their lifetime, by default 365 days at
   most.
 - `laravel-rust-oauth` and `laravel-rust-mcp-access` build on this package and move with it.
