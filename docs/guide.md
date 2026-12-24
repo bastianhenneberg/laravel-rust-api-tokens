@@ -385,7 +385,7 @@ request in.
 | A token without an ability the route needs | 403, `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` |
 | More than 30 failed tokens a minute from one address, or more tokens at once than `max_lookups_at_once` | 429, `Retry-After` |
 
-The limit of 30 failed tokens a minute counts per address, as `request.ip()` gives it, and an IPv6 address by its /64: a
+The limit of 30 failed tokens a minute counts per address, as `request.ip_network()` gives it: an IPv6 address by its /64, as a
 provider hands each client at least a whole /64 (RFC 4291, RFC 6177), so a guesser can't take a fresh address for every
 30 guesses. Over the limit, every token gets `429` with `Retry-After` without being looked up, working ones too, and the
 limit gives one attempt back every two seconds. Every failed token counts, also one looked up past the limit because it
