@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+use crate::Text;
+
 /// How a token that may do everything stores it, among the names of its abilities.
 pub(crate) const EVERY_ABILITY: &str = "*";
 
@@ -9,17 +11,31 @@ pub(crate) const EVERY_ABILITY: &str = "*";
 /// `const`. Routes and checks take the constant, so a misspelled ability doesn't compile.
 ///
 /// ```
-/// use laravel_rust_api_tokens::Ability;
+/// use laravel_rust_api_tokens::{Ability, text};
 ///
-/// pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
+/// pub const READ_POSTS: Ability = Ability::new("posts:read", text!("Read posts")).preselected();
 /// ```
 ///
 /// A name is 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-`; one that isn't stops the build:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0080
+/// use laravel_rust_api_tokens::{Ability, text};
+///
+/// pub const READ_POSTS: Ability = Ability::new("Posts read", text!("Read posts"));
+/// ```
+///
+/// The label is a [`Text`]: neither a plain string nor a key by name compiles.
+///
+/// ```compile_fail,E0308
 /// use laravel_rust_api_tokens::Ability;
 ///
-/// pub const READ_POSTS: Ability = Ability::new("Posts read", "Read posts");
+/// pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
+/// ```
+///
+/// ```compile_fail,E0080
+/// use laravel_rust_api_tokens::{Ability, text};
+///
+/// pub const READ_POSTS: Ability = Ability::new("posts:read", text!("api-tokens.posts.read"));
 /// ```
 ///
 /// Two abilities are the same when their names are, whatever their labels say: the name is what a token stores.
@@ -27,7 +43,8 @@ pub(crate) const EVERY_ABILITY: &str = "*";
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ApiTokenAbility"))]
 pub struct Ability {
     pub(crate) name: &'static str,
-    pub(crate) label: &'static str,
+    #[cfg_attr(feature = "typescript", ts(type = "string"))]
+    pub(crate) label: Text,
     pub(crate) preselected: bool,
 }
 
@@ -50,15 +67,15 @@ const LONGEST_NAME: usize = 64;
 
 impl Ability {
     /// Declare an ability: `name` is the stable key stored with each token, `label` what people read on the token
-    /// page, or the key of its translation. The token page leaves it unticked: a new token gets what its holder
-    /// chooses, nothing more.
+    /// page, spelled in English with [`text!`](crate::text!). The token page leaves it unticked: a new token gets what
+    /// its holder chooses, nothing more.
     ///
     /// # Panics
     ///
     /// When `name` isn't 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-`; in a `const`, that stops the
     /// build.
     #[must_use]
-    pub const fn new(name: &'static str, label: &'static str) -> Self {
+    pub const fn new(name: &'static str, label: Text) -> Self {
         assert!(
             is_name(name),
             "An ability's name is 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-`."
@@ -86,9 +103,9 @@ impl Ability {
         self.name
     }
 
-    /// What people read on the token page, such as "Read posts", or the key of its translation.
+    /// What people read on the token page, such as "Read posts", in English: the key of its translation.
     #[must_use]
-    pub const fn label(&self) -> &'static str {
+    pub const fn label(&self) -> Text {
         self.label
     }
 
@@ -160,6 +177,7 @@ impl Abilities {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text;
 
     #[test]
     fn a_name_is_short_lowercase_and_plain() {
@@ -175,9 +193,9 @@ mod tests {
     fn abilities_are_the_same_when_their_names_are() {
         use std::collections::HashSet;
 
-        let read = Ability::new("posts:read", "Read posts");
-        let relabeled = Ability::new("posts:read", "Read the posts").preselected();
-        let write = Ability::new("posts:write", "Write posts");
+        let read = Ability::new("posts:read", text!("Read posts"));
+        let relabeled = Ability::new("posts:read", text!("Read the posts")).preselected();
+        let write = Ability::new("posts:write", text!("Write posts"));
 
         assert_eq!(read, relabeled);
         assert_ne!(read, write);
@@ -186,9 +204,9 @@ mod tests {
 
     #[test]
     fn a_name_declared_twice_is_found() {
-        let read = Ability::new("posts:read", "Read posts");
-        let again = Ability::new("posts:read", "Read the posts");
-        let write = Ability::new("posts:write", "Write posts");
+        let read = Ability::new("posts:read", text!("Read posts"));
+        let again = Ability::new("posts:read", text!("Read the posts"));
+        let write = Ability::new("posts:write", text!("Write posts"));
 
         assert_eq!(Abilities::new([read, write]).duplicate(), None);
         assert_eq!(Abilities::new([read, write, again]).duplicate(), Some("posts:read"));

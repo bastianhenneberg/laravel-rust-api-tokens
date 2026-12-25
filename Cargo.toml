@@ -65,11 +65,11 @@ anyhow = "1"
 crc = "3.4"
 # Comes with the framework already: the JSON answers, the stored abilities and the Inertia props.
 serde = { version = "1", features = ["derive"] }
-# What this author's packages share (MIT, laravel-rust-support; RustCrypto's sha2, dalek's subtle, hex and
-# getrandom, all in the framework's tree already): the page command, the menu item, and a token's secret
+# What this author's packages share (MIT, laravel-rust-support; RustCrypto's sha2, dalek's subtle, hex and getrandom,
+# all in the framework's tree already): the page command, the menu item, the abilities' `Text`, and a token's secret
 # drawn without panicking and held out of every log, stored as SHA-256 and compared in constant time. The framework
 # hashes passwords with bcrypt, which is meant to be slow; a random secret of 238 bits needs no slow hash.
-laravel-rust-support = "0.2.0"
+laravel-rust-support = "0.2.1"
 # Comes with the framework already and is what it uses itself: servo's form_urlencoded (MIT/Apache-2.0) decodes the
 # query string the guard looks through for a token in the URL, as the framework's own query input does.
 form_urlencoded = "1.2"

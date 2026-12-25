@@ -4,6 +4,39 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.10.0 – 2026-12-25
+
+The label of an ability is a `Text`, which only `text!("…")` makes: a key by name such as `api-tokens.posts.read`
+doesn't compile, nor does a plain string.
+
+### Upgrading
+
+Raise this dependency to `0.10`. With `ui`, run `laravel api-tokens:ui`, then `laravel wayfinder:generate`, as after
+every update. Wrap each label in `text!`, which the crate re-exports:
+
+```rust,ignore
+// Before
+use laravel_rust_api_tokens::Ability;
+
+pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
+
+// After
+use laravel_rust_api_tokens::{Ability, text};
+
+pub const READ_POSTS: Ability = Ability::new("posts:read", text!("Read posts")).preselected();
+```
+
+A label that was a key of a translation becomes its English text; move the translation in your `lang/<locale>.json`
+from the key to that text. Where you read a label, `label()` is a `Text` now: `lang::get!(ability.label().english())`
+says it in the request's language. The names stored with the tokens stay the same. An application that uses
+`laravel-rust-oauth` or `laravel-rust-mcp-access` raises them in the same step, to the versions on this one.
+
+### Changed
+
+- `Ability::new(name, label)` takes the label as a `Text`, and `label()` returns it. It stays `const`. The crate
+  re-exports `Text` and `text!` from `laravel-rust-support` 0.2.1. The token page gets the label as the same string as
+  before.
+
 ## 0.9.0 – 2026-12-24
 
 A route can take a token or the session, revoking says whether it did, and the package's messages come with their German

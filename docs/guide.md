@@ -35,10 +35,10 @@ Declare the abilities a token may get:
 # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
 # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
 # use laravel::Application;
-use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
+use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, text};
 
-pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
-pub const WRITE_POSTS: Ability = Ability::new("posts:write", "Write posts");
+pub const READ_POSTS: Ability = Ability::new("posts:read", text!("Read posts")).preselected();
+pub const WRITE_POSTS: Ability = Ability::new("posts:write", text!("Write posts"));
 
 # fn main() {
 Application::configure()
@@ -58,7 +58,7 @@ its own that tells its tokens apart: `.prefix("blog")` makes them `blog_42_…`.
 | Option | Default | What it does |
 | --- | --- | --- |
 | `prefix(..)` | `lrt` | How every token begins: 1 to 16 lowercase letters and digits. Changing it later ends no token. |
-| `abilities(..)` | none | The abilities a token may get, each name once. A label is the text or a key of your translations. |
+| `abilities(..)` | none | The abilities a token may get, each name once. A label is English text, `text!("…")`. |
 | `lifetime_in_days(..)` | 90 | How long a token works unless its holder picks another lifetime. |
 | `max_lifetime_in_days(..)` | 365 | How long a token may work at most. |
 | `max_tokens_per_holder(..)` | 20 | How many working tokens a holder may have at once, also when several are issued at the same moment. |
@@ -176,9 +176,9 @@ prefix of your settings. They bring `Authenticate` with them, so a guest is sent
 # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
 # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
 # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/posts.rs"));
-# use laravel_rust_api_tokens::Ability;
-# pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
-# pub const WRITE_POSTS: Ability = Ability::new("posts:write", "Write posts");
+# use laravel_rust_api_tokens::{Ability, text};
+# pub const READ_POSTS: Ability = Ability::new("posts:read", text!("Read posts"));
+# pub const WRITE_POSTS: Ability = Ability::new("posts:write", text!("Write posts"));
 use laravel::auth::Authenticate;
 use laravel_rust_api_tokens::{ApiTokenGuard, RequireAbilities};
 
@@ -353,7 +353,7 @@ every page.
 # use laravel::http::NoContent;
 # use laravel::prelude::*;
 # pub const WRITE_POSTS: laravel_rust_api_tokens::Ability =
-#     laravel_rust_api_tokens::Ability::new("posts:write", "Write posts");
+#     laravel_rust_api_tokens::Ability::new("posts:write", laravel_rust_api_tokens::text!("Write posts"));
 # #[derive(serde::Serialize)]
 # pub struct Post;
 use laravel_rust_api_tokens::CurrentToken;
@@ -455,7 +455,7 @@ tokens that work for one resource only, such as an MCP endpoint (RFC 8707), and 
 # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
 # use laravel_rust_api_tokens::HasApiTokens;
 # pub const READ_POSTS: laravel_rust_api_tokens::Ability =
-#     laravel_rust_api_tokens::Ability::new("posts:read", "Read posts");
+#     laravel_rust_api_tokens::Ability::new("posts:read", laravel_rust_api_tokens::text!("Read posts"));
 # async fn issue(user: User) -> laravel::Result<()> {
 let issued = user.create_token("Claude Code").abilities([READ_POSTS])
     .for_resource("https://example.com/mcp")
@@ -649,7 +649,7 @@ the token's name.
 # use laravel::testing::prelude::*;
 # use laravel_rust_api_tokens::HasApiTokens;
 # pub const READ_POSTS: laravel_rust_api_tokens::Ability =
-#     laravel_rust_api_tokens::Ability::new("posts:read", "Read posts");
+#     laravel_rust_api_tokens::Ability::new("posts:read", laravel_rust_api_tokens::text!("Read posts"));
 # async fn posts_need_a_token(app: Application, user: User) -> laravel::Result<()> {
 let token = user.create_token("test").abilities([READ_POSTS]).await?.plain_text_token.expose().to_owned();
 

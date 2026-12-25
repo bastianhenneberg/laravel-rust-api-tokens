@@ -215,8 +215,8 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// ```no_run
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
-    /// # use laravel_rust_api_tokens::{Ability, HasApiTokens};
-    /// # const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
+    /// # use laravel_rust_api_tokens::{Ability, HasApiTokens, text};
+    /// # const READ_POSTS: Ability = Ability::new("posts:read", text!("Read posts"));
     /// # async fn issue(user: User) -> laravel::Result<()> {
     /// let issued = user.create_token("iPhone").abilities([READ_POSTS]).expires_in_days(30).await?;
     ///

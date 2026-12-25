@@ -17,9 +17,9 @@ use crate::settings::Settings;
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/posts.rs"));
 /// # use laravel::auth::Authenticate;
-/// # use laravel_rust_api_tokens::{Ability, ApiTokenGuard, RequireAbilities};
-/// # const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
-/// # const WRITE_POSTS: Ability = Ability::new("posts:write", "Write posts");
+/// # use laravel_rust_api_tokens::{Ability, ApiTokenGuard, RequireAbilities, text};
+/// # const READ_POSTS: Ability = Ability::new("posts:read", text!("Read posts"));
+/// # const WRITE_POSTS: Ability = Ability::new("posts:write", text!("Write posts"));
 /// # fn main() {
 /// # laravel::Application::configure().with_routing(|routing, _| {
 /// # routing.api(|route| {

@@ -42,10 +42,10 @@ cargo add laravel-rust-api-tokens --features ui
 Declare the abilities a token may get and register the provider:
 
 ```rust
-use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
+use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, text};
 
-pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
-pub const WRITE_POSTS: Ability = Ability::new("posts:write", "Write posts");
+pub const READ_POSTS: Ability = Ability::new("posts:read", text!("Read posts")).preselected();
+pub const WRITE_POSTS: Ability = Ability::new("posts:write", text!("Write posts"));
 
 Application::configure()
     .with_providers(|providers| {

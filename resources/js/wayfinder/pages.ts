@@ -6,17 +6,31 @@
  * `const`. Routes and checks take the constant, so a misspelled ability doesn't compile.
  *
  * ```
- * use laravel_rust_api_tokens::Ability;
+ * use laravel_rust_api_tokens::{Ability, text};
  *
- * pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
+ * pub const READ_POSTS: Ability = Ability::new("posts:read", text!("Read posts")).preselected();
  * ```
  *
  * A name is 1 to 64 lowercase letters, digits and `:`, `.`, `_` or `-`; one that isn't stops the build:
  *
- * ```compile_fail
+ * ```compile_fail,E0080
+ * use laravel_rust_api_tokens::{Ability, text};
+ *
+ * pub const READ_POSTS: Ability = Ability::new("Posts read", text!("Read posts"));
+ * ```
+ *
+ * The label is a [`Text`]: neither a plain string nor a key by name compiles.
+ *
+ * ```compile_fail,E0308
  * use laravel_rust_api_tokens::Ability;
  *
- * pub const READ_POSTS: Ability = Ability::new("Posts read", "Read posts");
+ * pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
+ * ```
+ *
+ * ```compile_fail,E0080
+ * use laravel_rust_api_tokens::{Ability, text};
+ *
+ * pub const READ_POSTS: Ability = Ability::new("posts:read", text!("api-tokens.posts.read"));
  * ```
  *
  * Two abilities are the same when their names are, whatever their labels say: the name is what a token stores.

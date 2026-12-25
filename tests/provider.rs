@@ -6,7 +6,7 @@ use laravel::axum::body::{Body, to_bytes};
 use laravel::axum::http::Request;
 use laravel::axum::http::header::ACCEPT;
 use laravel::testing::prelude::*;
-use laravel_rust_api_tokens::{Abilities, Ability};
+use laravel_rust_api_tokens::{Abilities, Ability, text};
 use tower::ServiceExt;
 
 fn misshapen_prefix() -> Application {
@@ -14,7 +14,7 @@ fn misshapen_prefix() -> Application {
 }
 
 fn an_ability_declared_twice() -> Application {
-    let again = Ability::new("posts:read", "Read the posts");
+    let again = Ability::new("posts:read", text!("Read the posts"));
 
     common::configure(common::provider().abilities(Abilities::new([common::READ_POSTS, again]))).create()
 }

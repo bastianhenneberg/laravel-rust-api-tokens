@@ -64,7 +64,7 @@ pub use holder::{
 };
 pub use issue::{NewAccessToken, PendingToken};
 pub use issuing_limit::IssuingLimit;
-pub use laravel_rust_support::PlainSecret;
+pub use laravel_rust_support::{PlainSecret, Text, text};
 pub use menu::{MenuItem, menu};
 pub use messages::{
     ABILITY_NOT_GRANTABLE, ISSUING_THROTTLED, ISSUING_THROTTLED_ONE_SECOND, LIFETIME_OUT_OF_RANGE, MISSING_ABILITY,
@@ -88,12 +88,12 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// ```no_run
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
-/// # use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
+/// # use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, text};
 /// # fn main() {
 /// # laravel::Application::configure().with_providers(|providers| {
 /// providers.add(
 ///     ApiTokensServiceProvider::new::<User>()
-///         .abilities(Abilities::new([Ability::new("posts:read", "Read posts").preselected()])),
+///         .abilities(Abilities::new([Ability::new("posts:read", text!("Read posts")).preselected()])),
 /// );
 /// # });
 /// # }

@@ -164,7 +164,8 @@ struct Row {
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ApiTokenAbilityLabel"))]
 struct Labeled {
     name: String,
-    label: Option<&'static str>,
+    #[cfg_attr(feature = "typescript", ts(type = "string | null"))]
+    label: Option<crate::Text>,
 }
 
 #[cfg(feature = "ui")]

@@ -9,7 +9,7 @@ use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
 use laravel_rust_api_tokens::{
     ABILITY_NOT_GRANTABLE, Ability, ApiToken, HasApiTokens, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS, UNKNOWN_ABILITY,
-    revoke_tokens_of, stored_holder_id, token_use_of,
+    revoke_tokens_of, stored_holder_id, text, token_use_of,
 };
 use robot::Robot;
 
@@ -81,7 +81,7 @@ async fn a_token_gets_only_declared_abilities_its_holder_may_give(_app: Applicat
 
     let undeclared = ada
         .create_token("phone")
-        .abilities([Ability::new("posts:delete", "Delete posts")])
+        .abilities([Ability::new("posts:delete", text!("Delete posts"))])
         .await;
     assert_eq!(refusal(undeclared, "abilities").as_deref(), Some(UNKNOWN_ABILITY));
 

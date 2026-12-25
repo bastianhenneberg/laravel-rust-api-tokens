@@ -3,7 +3,7 @@ mod common;
 use common::{ADMINISTER, READ_POSTS, User, WRITE_POSTS, token_for};
 use laravel::model::update;
 use laravel::testing::prelude::*;
-use laravel_rust_api_tokens::{Ability, HasApiTokens, MISSING_ABILITY};
+use laravel_rust_api_tokens::{Ability, HasApiTokens, MISSING_ABILITY, text};
 use serde_json::json;
 use std::sync::Mutex;
 
@@ -64,7 +64,7 @@ async fn a_token_with_every_ability_opens_every_route(app: Application) -> larav
     update!(ada { is_admin: true }).await?;
     let token = ada.create_token("app").every_ability().await?;
 
-    assert!(token.token.can(Ability::new("anything:at-all", "Anything")));
+    assert!(token.token.can(Ability::new("anything:at-all", text!("Anything"))));
     assert!(token.token.has_every_ability());
     app.post("/api/posts")
         .token(token.plain_text_token.expose())

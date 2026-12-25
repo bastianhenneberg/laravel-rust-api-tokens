@@ -15,7 +15,7 @@ const token = {
     name: 'Deployment',
     abilities: [
         { name: 'posts:read', label: 'Read posts' },
-        { name: 'posts:write', label: 'posts.write' },
+        { name: 'posts:write', label: 'Write posts' },
         { name: 'legacy', label: null },
     ],
     created_at: '2026-12-01T10:00:00Z',
@@ -29,7 +29,7 @@ const props = {
     tokens: [token],
     abilities: [
         { name: 'posts:read', label: 'Read posts', preselected: true },
-        { name: 'posts:write', label: 'posts.write', preselected: false },
+        { name: 'posts:write', label: 'Write posts', preselected: false },
     ],
     lifetimes: [7, 30, 90, 365],
     lifetime: 90,
@@ -47,7 +47,7 @@ describe.each(['de', 'en'])('API tokens (%s)', (locale) => {
     function renderPage(page: typeof props = props, flash: Record<string, unknown> = {}) {
         vi.mocked(usePage).mockReturnValue({
             url: '/settings/api-tokens',
-            props: { locale, errors: {}, translations: { posts: { write: 'Beiträge schreiben' } } },
+            props: { locale, errors: {}, translations: { 'Write posts': 'Beiträge schreiben' } },
             flash,
         } as unknown as ReturnType<typeof usePage>);
         render(<Index {...page} />, { wrapper: Ui });

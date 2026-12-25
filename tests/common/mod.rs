@@ -21,16 +21,16 @@ use laravel::view::Html;
 use laravel_rust_api_tokens::tokens::TokenForm;
 use laravel_rust_api_tokens::{
     Abilities, Ability, ApiTokenGuard, ApiTokensServiceProvider, CurrentToken, HasApiTokens, IssuingLimit,
-    RequireAbilities, USER,
+    RequireAbilities, USER, text,
 };
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
-pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
-pub const WRITE_POSTS: Ability = Ability::new("posts:write", "Write posts");
-pub const ADMINISTER: Ability = Ability::new("admin", "Administer");
+pub const READ_POSTS: Ability = Ability::new("posts:read", text!("Read posts")).preselected();
+pub const WRITE_POSTS: Ability = Ability::new("posts:write", text!("Write posts"));
+pub const ADMINISTER: Ability = Ability::new("admin", text!("Administer"));
 /// An ability the provider isn't given.
-pub const DELETE_POSTS: Ability = Ability::new("posts:delete", "Delete posts");
+pub const DELETE_POSTS: Ability = Ability::new("posts:delete", text!("Delete posts"));
 
 pub const PASSWORD: &str = "secret";
 

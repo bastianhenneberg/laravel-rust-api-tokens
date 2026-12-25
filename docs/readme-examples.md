@@ -11,10 +11,10 @@ that both READMEs show the same code as these, the German one with its comments 
 # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
 # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
 # use laravel::Application;
-use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
+use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, text};
 
-pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts").preselected();
-pub const WRITE_POSTS: Ability = Ability::new("posts:write", "Write posts");
+pub const READ_POSTS: Ability = Ability::new("posts:read", text!("Read posts")).preselected();
+pub const WRITE_POSTS: Ability = Ability::new("posts:write", text!("Write posts"));
 
 # fn main() {
 Application::configure()
@@ -37,8 +37,8 @@ Application::configure()
 use laravel::auth::Authenticate;
 use laravel_rust_api_tokens::{ApiTokenGuard, HasApiTokens, RequireAbilities};
 
-# use laravel_rust_api_tokens::Ability;
-# pub const READ_POSTS: Ability = Ability::new("posts:read", "Read posts");
+# use laravel_rust_api_tokens::{Ability, text};
+# pub const READ_POSTS: Ability = Ability::new("posts:read", text!("Read posts"));
 # async fn issue(user: User) -> laravel::Result<()> {
 let issued = user.create_token("iPhone").abilities([READ_POSTS]).await?;
 issued.plain_text_token.expose(); // lrt_42_…, shown once
