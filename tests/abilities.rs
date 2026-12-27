@@ -219,3 +219,52 @@ async fn a_token_with_every_ability_keeps_only_those_its_holder_may_still_give(
 
     Ok(())
 }
+
+/// Checks that the framework's `token_can` says of the token whether it may administer, read and write posts, in this
+/// order, and that its `RequireScopes` lets it in where administering is needed only if it may.
+async fn assert_framework_allows(app: &Application, token: &str, allowed: [bool; 3]) {
+    app.get("/api/scoped")
+        .token(token)
+        .await
+        .assert_ok()
+        .assert_json(json!(allowed));
+
+    let administering = app.get("/api/scoped/admin").token(token).await;
+    if allowed[0] {
+        administering.assert_ok();
+    } else {
+        administering.assert_forbidden();
+    }
+}
+
+#[laravel::test(app = common::create)]
+async fn the_frameworks_own_checks_know_what_the_token_may_do(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
+
+    let reading = token_for(&ada, &[READ_POSTS]).await?;
+    assert_framework_allows(&app, &reading, [false, true, false]).await;
+
+    let nothing = token_for(&ada, &[]).await?;
+    assert_framework_allows(&app, &nothing, [false; 3]).await;
+
+    let administering = token_for(&ada, &[ADMINISTER]).await?;
+    assert_framework_allows(&app, &administering, [true, false, false]).await;
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_frameworks_own_checks_follow_what_the_holder_may_still_give(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
+    let every = ada.create_token("app").every_ability().await?;
+    let every = every.plain_text_token.expose();
+    assert_framework_allows(&app, every, [true; 3]).await;
+
+    update!(ada { is_admin: false }).await?;
+
+    assert_framework_allows(&app, every, [false, true, true]).await;
+
+    Ok(())
+}

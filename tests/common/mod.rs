@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use laravel::auth::{Auth, Authenticatable, Authenticate, RememberToken};
+use laravel::auth::{Auth, Authenticatable, Authenticate, RememberToken, RequireScopes};
 use laravel::event::Event;
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::{Password, PasswordHash};
@@ -200,6 +200,13 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
                         route
                             .get("/admin", async || "administered")
                             .middleware(RequireAbilities::all([ADMINISTER]));
+                        // The framework's own checks of what a token may do.
+                        route
+                            .get("/scoped/admin", async || "administered")
+                            .middleware(RequireScopes::all([ADMINISTER.name()]));
+                        route.get("/scoped", async |user: Authenticated<User>| {
+                            Json([ADMINISTER, READ_POSTS, WRITE_POSTS].map(|ability| user.token_can(ability.name())))
+                        });
                         route.delete("/logout", async |token: CurrentToken| {
                             token.revoke().await?;
                             Ok::<_, laravel::Error>(laravel::http::NoContent)

@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use laravel::auth::{Authenticatable, RequestGuard};
+use laravel::auth::{Authenticatable, RequestGuard, Scopes};
 use laravel::cache;
 use laravel::context::{self, Context};
 use laravel::db::Json;
@@ -64,6 +64,9 @@ const FAILED_ATTEMPTS: u32 = 30;
 ///
 /// Only a request without a token falls through to what the route allows besides, `.or_session()`, `.or::<…>()` or
 /// `.optional()`. One whose token is refused ends there, whoever its session belongs to.
+///
+/// The framework's own checks know the token's abilities by their names, as its [`Scopes`]: `RequireScopes` on a route
+/// and `user.token_can("posts:read")` in a policy say no to what the token may not do.
 pub struct ApiTokenGuard<U>(PhantomData<fn() -> U>);
 
 impl<U> Default for ApiTokenGuard<U> {
@@ -85,7 +88,11 @@ impl<U: HasApiTokens + Authenticatable> RequestGuard for ApiTokenGuard<U> {
 
     async fn user(&self, request: &mut Request) -> laravel::Result<Option<U>> {
         match authenticate::<U>(request).await? {
-            Ok(authenticated) => Ok(Some(authenticated.holder)),
+            Ok(Authentication { token, holder }) => {
+                // Without them the framework takes the token for one that may do everything.
+                request.extensions_mut().insert(Scopes::from_iter(token.abilities.0));
+                Ok(Some(holder))
+            }
             Err(Rejection::Missing) => {
                 context::add_hidden(NO_TOKEN, true);
                 Ok(None)
