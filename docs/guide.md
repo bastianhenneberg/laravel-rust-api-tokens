@@ -394,6 +394,12 @@ There a guest is sent to the login page, as on every route with a session. Only 
 one whose token is refused is answered as below, also when its session would let it in. `RequireAbilities` asks for a
 token's abilities, so it refuses a request the session let in.
 
+The framework's own checks count on these routes, too: they know the token's abilities by their names, as its scopes.
+`RequireScopes::all(["posts:read"])` refuses a token without that ability, and `user.token_can("posts:read")`, such as
+in a policy, answers `false` for it. Both let a request in that the session signed in. They hold behind
+`ApiTokenGuard` only: where you call `authenticate` yourself, `token_can` knows of no token and answers `true`, so ask
+the token it returns with `can`.
+
 `CurrentToken` is the token the request came with; `current_token()` asks for it anywhere in the request. Its id is in
 the request's context as `api_token_id`, so it reaches your logs and those of the jobs the request dispatches. The token
 itself stays with the request: in a queued job `current_token()` is `None`, and nothing written into the context lets a
@@ -443,7 +449,8 @@ give. A request's token has only the abilities its holder may still give: `token
 ability keeps `*` while its holder may give every declared ability, and stands for those they still may otherwise. Its
 use is noted in `last_used_at` at most once a minute, so reading a token costs one query for the token, one for its
 holder, taking a place among the lookups at once in the cache and giving it back, and what `grantable` asks for its
-abilities.
+abilities. The token is read from the database that writes, never from a replica, so a revoked one is refused at once;
+where its use can't be noted, the failure is reported and the token works.
 
 ## Tokens for one resource
 
