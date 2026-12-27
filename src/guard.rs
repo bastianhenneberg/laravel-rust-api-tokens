@@ -249,7 +249,10 @@ async fn authenticate_at<U: HasApiTokens>(
         return Ok(Err(Rejection::Invalid));
     }
 
-    authentication.token.mark_used().await?;
+    // The token works whether or not its use could be noted.
+    if let Err(error) = authentication.token.mark_used().await {
+        laravel::report(error);
+    }
     authentication.token.abilities = Json(still_given(&authentication, &settings).await?);
     context::add(TOKEN_IN_LOGS, authentication.token.id);
     *let_in().await.lock().unwrap_or_else(PoisonError::into_inner) = Some(authentication.token.clone());
