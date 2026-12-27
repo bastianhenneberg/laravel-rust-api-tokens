@@ -86,25 +86,25 @@ Die [Anleitung auf docs.rs](https://docs.rs/laravel-rust-api-tokens) richtet all
 Englisch): den Benutzer, das Ende der Tokens bei einem neuen Passwort, die Seite, die Routen, die Konsole und die
 deutschen Übersetzungen.
 
-## Falls Laravel for Rust Tokens mitbringt
+## Die eigenen Tokens von Laravel for Rust
 
-Laravel for Rust 0.5 hat keine Tokens zum Ausstellen. Persönliche Zugriffstokens sind für eine spätere Version
-aufgenommen ([laravel/rust-framework#1435](https://github.com/laravel/rust-framework/pull/1435)): gehasht, mit
-Fähigkeiten, einem optionalen Ablauf und denselben `WWW-Authenticate: Bearer`-Antworten wie hier. Für eine Anwendung,
-die nicht mehr braucht, sind sie die einfachere Wahl. Im aufgenommenen Stand fehlt ihnen, was dieses Paket hinzufügt:
+Seit 0.6 stellt Laravel for Rust selbst
+[persönliche Zugriffstokens](https://github.com/laravel/rust-framework/blob/v0.7.0/docs/api-authentication.md) aus:
+gehasht, mit Scopes und einem Ablauf, den du angeben kannst. Für eine Anwendung, die nicht mehr braucht, sind sie die
+einfachere Wahl. Ihnen fehlt, was dieses Paket hinzufügt:
 
-- Jedes Token läuft ab, und keines darf mehr als sein Inhaber in diesem Moment.
+- Jedes Token läuft ab, und keines darf mehr als sein Inhaber in diesem Moment. Die des Frameworks dürfen ohne weitere
+  Angabe alles und laufen nie ab.
 - Ein neues Passwort kann sie beenden, und ein gesperrter Inhaber wird abgewiesen.
 - Raten wird gebremst, und ein Token in der URL oder ein zweiter `Authorization`-Header wird abgelehnt.
 - Auch Dienstkonten können Tokens haben, ein Token lässt sich an eine Ressource binden, und es gibt eine Seite zum
   Verwalten.
 
-Sobald die Version des Frameworks da ist:
-
-- Hier ausgestellte Tokens lassen sich nicht übernehmen: Gespeichert ist nur ein Hash jedes Geheimnisses, und die Tokens
-  des Frameworks haben ein anderes Format. Die Inhaber stellen neue Tokens aus, und die alten laufen in ihrer Laufzeit
-  ab, ab Werk nach höchstens 365 Tagen.
-- `laravel-rust-oauth` und `laravel-rust-mcp-access` bauen auf diesem Paket auf und ziehen mit um.
+Beide laufen nebeneinander, jedes auf eigenen Routen: `Authenticate` nimmt die Tokens des Frameworks,
+`Authenticate::via::<ApiTokenGuard<User>>()` die dieses Pakets. Auf dessen Routen gelten auch die Prüfungen des
+Frameworks: `RequireScopes` und `user.token_can("posts:read")` in einer Policy kennen die Fähigkeiten eines Tokens unter
+ihrem Namen. Übernehmen lassen sich Tokens nicht, weil von jedem nur ein Hash gespeichert ist. `laravel-rust-oauth` und
+`laravel-rust-mcp-access` bauen auf diesem Paket auf.
 
 ## Stand
 

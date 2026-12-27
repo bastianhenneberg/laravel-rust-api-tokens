@@ -84,24 +84,24 @@ routing.api(|route| {
 The [guide on docs.rs](https://docs.rs/laravel-rust-api-tokens) sets everything up step by step: the user, ending tokens
 on a new password, the page, the routes, the console and the German translations.
 
-## If Laravel for Rust ships tokens
+## Laravel for Rust's own tokens
 
-Laravel for Rust 0.5 has no tokens to issue. Personal access tokens are merged for a later version
-([laravel/rust-framework#1435](https://github.com/laravel/rust-framework/pull/1435)): hashed, with abilities, an optional
-expiry and the same `WWW-Authenticate: Bearer` challenges as here. For an application that needs no more, they are the
-simpler choice. As merged, they don't do what this package adds:
+Since 0.6, Laravel for Rust issues
+[personal access tokens](https://github.com/laravel/rust-framework/blob/v0.7.0/docs/api-authentication.md) itself:
+hashed, with scopes and an expiry you may give them. For an application that needs no more, they are the simpler choice.
+They don't do what this package adds:
 
-- Every token expires, and one never does more than its holder may at that moment.
+- Every token expires, and one never does more than its holder may at that moment. The framework's, unless you say
+  otherwise, may do everything and never expire.
 - A new password can end them, and a holder who is barred is turned away.
 - Guessing is slowed down, and a token in the URL or a second `Authorization` header is refused.
 - Service accounts can hold tokens, a token can be bound to one resource, and there is a page to manage them.
 
-When the framework's version is out:
-
-- Tokens issued here can't be carried over: only a hash of each secret is stored, and the framework's tokens have
-  another format. Holders issue new tokens, and the old ones run out within their lifetime, by default 365 days at
-  most.
-- `laravel-rust-oauth` and `laravel-rust-mcp-access` build on this package and move with it.
+The two live side by side, each on routes of its own: `Authenticate` takes the framework's tokens,
+`Authenticate::via::<ApiTokenGuard<User>>()` this package's. On the package's routes the framework's checks count too:
+`RequireScopes` and `user.token_can("posts:read")` in a policy know a token's abilities by their names. Tokens can't be
+carried over from one to the other, as only a hash of each is stored. `laravel-rust-oauth` and
+`laravel-rust-mcp-access` build on this package.
 
 ## Status
 
