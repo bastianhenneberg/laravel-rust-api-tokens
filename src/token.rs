@@ -92,7 +92,7 @@ impl ApiToken {
         let Some(presented) = crate::plain::parse(plain_text, settings.without_checksum) else {
             return Ok(None);
         };
-        let Some(token) = ApiToken::query().find(presented.id).await? else {
+        let Some(token) = ApiToken::stored_under(presented.id).await? else {
             return Ok(None);
         };
         let works = token.has_secret(presented.secret)
@@ -171,7 +171,12 @@ impl ApiToken {
 
     /// The token stored under `id`, read once per request however often it is asked for.
     pub(crate) async fn find_once(id: i64) -> laravel::Result<Option<Self>> {
-        laravel::once_for(id, async |id| ApiToken::query().find(id).await).await
+        laravel::once_for(id, async |id| ApiToken::stored_under(id).await).await
+    }
+
+    /// The token stored under `id`, never read from a replica: one that lags would let a revoked token in.
+    async fn stored_under(id: i64) -> laravel::Result<Option<Self>> {
+        ApiToken::query().use_write_connection().find(id).await
     }
 
     /// Whether a client may send it without its checksum: only when it was issued without one.

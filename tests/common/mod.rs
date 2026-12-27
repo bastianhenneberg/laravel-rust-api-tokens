@@ -143,6 +143,12 @@ pub fn provider() -> ApiTokensServiceProvider {
 }
 
 pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
+    on_its_own_connections(provider).refresh_database()
+}
+
+/// The test application on its database itself, each request on a connection of its own from the pool, as the
+/// application runs: without `refresh_database`, whose test runs every query on one connection to the writer.
+pub fn on_its_own_connections(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
     Application::configure()
         // Not the crate's own directory, whose `lang` the application would read as its own: the German texts must come
         // from the package.
@@ -250,7 +256,6 @@ pub fn configure(provider: ApiTokensServiceProvider) -> ApplicationBuilder {
             // The limits count in each test's own database, as with the cache store `laravel new --rust` sets up.
             ("CACHE_STORE", "database"),
         ])
-        .refresh_database()
 }
 
 /// Forms of the application's own that issue tokens: one that confirms the password with the package's limit in front,
