@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.11.0 – 2026-12-27
+
+The package runs on `laravel-rust` 0.7, and the framework's own checks of a token's scopes hold for these tokens.
+
+### Upgrading
+
+This release requires `laravel-rust` 0.7. Upgrade the application to it first, as its `docs/upgrade.md` describes for
+0.6 and 0.7, and raise this dependency to `0.11` in the same step, with `laravel-rust-oauth` at 0.13 and
+`laravel-rust-mcp-access` at 0.16 if you use them: an application on `laravel-rust` 0.7 can't use a package built for
+0.5. With `ui`, run `laravel api-tokens:ui`, then `laravel wayfinder:generate`, as after every update.
+
+- No table and no route parameter of this package has another name: the framework's new rules for plurals and
+  singulars (its 0.6) don't touch them. Look at your own models and resource routes, as its `docs/upgrade.md` says.
+- The tokens, their table and their hashes stay as they are: every token issued before works on.
+
+### Added
+
+- `RequireScopes` and `user.token_can(…)`, which `laravel-rust` 0.6 brought, know what a token may do behind
+  `ApiTokenGuard`: they get its abilities, as far as the holder may still give them. A guard that says nothing counts
+  for the framework as a token that may do everything. `RequireAbilities` and `current_token()` work as before. Where
+  you call `authenticate` yourself, `token_can` knows of no token: ask the token it returns with `can`.
+
+### Fixed
+
+- A token is read from the database that writes. With read replicas (`DB_READ_HOSTS`), a token that was just revoked
+  could work until the replica had caught up.
+- When the use of a token can't be noted (`last_used_at`), the failure is reported and the request goes on, instead of
+  failing with a server error.
+
+### Changed
+
+- The wait over the limit on issuing tokens is rounded up from the first nanosecond, as the framework's `Retry-After`.
+- The checksum comes from `crc32fast`, which the framework brings already, in place of `crc`. It is the same checksum.
+- `Text`, `PlainSecret` and `MenuItem` are those of `laravel-rust-support` 0.3.
+
 ## 0.10.0 – 2026-12-25
 
 The label of an ability is a `Text`, which only `text!("…")` makes: a key by name such as `api-tokens.posts.read`
