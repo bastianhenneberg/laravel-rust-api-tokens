@@ -100,9 +100,11 @@ async fn a_token_is_counted_and_stored_in_one_transaction_after_the_holders_lock
 }
 
 #[laravel::test(app = common::create)]
+#[expect(clippy::print_stderr, reason = "a test that runs nothing on this database says so")]
 async fn the_lock_is_one_per_holder_by_kind_and_key(_app: Application) -> laravel::Result<()> {
     // Only Postgres locks a key of the package's choosing; MySQL and MariaDB lock the rows the count reads.
     if db::default_connection()?.driver() != Driver::Postgres {
+        eprintln!("skipped except on Postgres: only there the lock is a key of the package's choosing");
         return Ok(());
     }
     let ada = User::named("Ada").await?;
