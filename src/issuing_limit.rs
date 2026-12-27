@@ -3,7 +3,6 @@
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use laravel::context::Context;
 use laravel::errors::Errors;
@@ -13,6 +12,7 @@ use laravel::lang;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit, TooManyAttempts};
 use laravel::validation::InvalidInput;
+use laravel_rust_support::seconds_to_wait;
 
 use crate::Holder;
 use crate::acting::Holders;
@@ -122,7 +122,9 @@ async fn count_try(holder: &Holder) -> laravel::Result<()> {
 /// A try beyond the limits, refused as invalid input under `name`: the framework sends a browser form back with the
 /// message. The [`TriedTooOften`] around it tells [`answer_json_clients_with_429`] which invalid input it is.
 fn refused(too_many: &TooManyAttempts) -> laravel::Error {
-    let tried = TriedTooOften::waiting(too_many.retry_after().into());
+    let tried = TriedTooOften {
+        seconds: seconds_to_wait(too_many.retry_after()),
+    };
     let invalid = InvalidInput::new().with("name", tried.message());
 
     laravel::Error::new(
@@ -145,20 +147,11 @@ pub(crate) fn answer_json_clients_with_429(errors: &mut Errors) {
 /// How long a holder who tried too often waits for the next try.
 #[derive(Debug)]
 struct TriedTooOften {
+    /// In whole seconds, as `Retry-After` says it.
     seconds: u64,
 }
 
 impl TriedTooOften {
-    /// In whole seconds, rounded up as in `Retry-After` and at least one, so the message never invites a try that is
-    /// still refused.
-    fn waiting(wait: Duration) -> Self {
-        let seconds = u64::try_from(wait.as_millis().div_ceil(1_000)).unwrap_or(u64::MAX);
-
-        Self {
-            seconds: seconds.max(1),
-        }
-    }
-
     /// What the holder reads, in the current language.
     fn message(&self) -> String {
         lang::choice!(
@@ -177,20 +170,3 @@ impl fmt::Display for TriedTooOften {
 }
 
 impl std::error::Error for TriedTooOften {}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::TriedTooOften;
-
-    #[test]
-    fn the_wait_is_rounded_up_so_the_next_try_is_allowed() {
-        let seconds = |millis| TriedTooOften::waiting(Duration::from_millis(millis)).seconds;
-
-        assert_eq!(seconds(0), 1);
-        assert_eq!(seconds(1), 1);
-        assert_eq!(seconds(1_001), 2);
-        assert_eq!(seconds(60_000), 60);
-    }
-}

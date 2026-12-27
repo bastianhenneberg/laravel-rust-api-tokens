@@ -60,16 +60,15 @@ tracing = "0.1"
 # framework's own error type is built on it (MIT/Apache-2.0, dtolnay), so it is in every application's tree already.
 anyhow = "1"
 # CRC32 for the checksum at the end of every token, which lets secret scanners tell a token from random text without
-# asking anyone. mrhooray/crc (MIT/Apache-2.0), the common CRC crate with the standard's catalog of polynomials; std
-# has none. Since laravel-rust 0.3 it no longer comes with the framework (it came through sqlx), and is one crate more.
-crc = "3.4"
+# asking anyone. srijs/crc32fast (MIT/Apache-2.0) comes with the framework already, whose own tokens end in one too.
+crc32fast = "1.5"
 # Comes with the framework already: the JSON answers, the stored abilities and the Inertia props.
 serde = { version = "1", features = ["derive"] }
 # What this author's packages share (MIT, laravel-rust-support; RustCrypto's sha2, dalek's subtle, hex and getrandom,
 # all in the framework's tree already): the page command, the menu item, the abilities' `Text`, and a token's secret
 # drawn without panicking and held out of every log, stored as SHA-256 and compared in constant time. The framework
 # hashes passwords with bcrypt, which is meant to be slow; a random secret of 238 bits needs no slow hash.
-laravel-rust-support = "0.2.1"
+laravel-rust-support = "0.3.0"
 # Comes with the framework already and is what it uses itself: servo's form_urlencoded (MIT/Apache-2.0) decodes the
 # query string the guard looks through for a token in the URL, as the framework's own query input does.
 form_urlencoded = "1.2"

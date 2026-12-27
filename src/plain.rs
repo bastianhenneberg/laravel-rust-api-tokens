@@ -5,7 +5,6 @@
 //! letters and digits (238 bits); the checksum, CRC32 of everything before it in six base62 characters, lets a
 //! scanner tell a token from random text offline. Only the secret is secret.
 
-use crc::{CRC_32_ISO_HDLC, Crc};
 use laravel_rust_support::REMOVED;
 
 /// The secret's length, in letters and digits.
@@ -17,9 +16,6 @@ const CHECKSUM_LENGTH: usize = 6;
 pub(crate) const LONGEST_PREFIX: usize = 16;
 
 const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-/// CRC-32 as zlib, PNG and GitHub's tokens compute it.
-const CRC32: Crc<u32> = Crc::<u32>::new(&CRC_32_ISO_HDLC);
 
 /// The parts of a token a client sent, once its shape and checksum are right. Its debug output leaves the secret out.
 #[derive(PartialEq, Eq)]
@@ -97,8 +93,9 @@ fn is_digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
+/// CRC-32 of `body`, as zlib, PNG and GitHub's tokens compute it, in base62.
 fn checksum(body: &str) -> String {
-    let mut value = CRC32.checksum(body.as_bytes());
+    let mut value = crc32fast::hash(body.as_bytes());
     let mut digits = [b'0'; CHECKSUM_LENGTH];
     for digit in digits.iter_mut().rev() {
         *digit = BASE62[(value % 62) as usize];
@@ -144,7 +141,7 @@ mod tests {
     #[test]
     fn the_checksum_is_crc32_in_base62() {
         // CRC-32 of "123456789" is 0xCBF43926, the check value of the algorithm.
-        assert_eq!(CRC32.checksum(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32fast::hash(b"123456789"), 0xCBF4_3926);
         assert_eq!(checksum("123456789"), "3jZRME");
     }
 
