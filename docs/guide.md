@@ -297,6 +297,11 @@ laravel::feature::deactivate(laravel_rust_api_tokens::management).await?;
 # }
 ```
 
+`laravel feature:purge` without names deletes the stored value of every flag, this one's too. The flag is then back at
+its default, so tokens that were switched off sign in again. To clean up in a deployment, run
+`laravel feature:purge --except-defined`, which deletes only the flags the application no longer defines, or keep this
+one with `--except api_tokens`.
+
 `laravel_rust_api_tokens::menu().await?` lists the package's page for your menu, with its label key, link and flag, and
 nothing while the package is off.
 
