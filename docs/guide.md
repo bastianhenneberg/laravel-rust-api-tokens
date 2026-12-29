@@ -221,8 +221,16 @@ pub async fn revoke_tokens_after_a_new_password(event: Event<PasswordChanged>) -
 # fn main() {}
 ```
 
-`at_dispatch` runs it in the transaction that changes the password, so both happen or neither does. Without that
-package, listen for the save of the password on your model in `src/app.rs`:
+`at_dispatch` runs it in the transaction that changes the password, so both happen or neither does.
+
+A password isn't the only way in that someone else may have used. `laravel-rust-authentication`
+ends sessions, never tokens, also with `TwoFactorReset`, `SessionsEnded`, `IdentityUnlinked` and `PasskeyRemoved`;
+decide for each whether the tokens go, too, with a listener like the one above. They should where the way in may have
+been someone else's, as whoever came in by it may have issued a token that outlives the sessions. A passkey may also go
+only because a device was replaced, and the person's scripts and agents would stop with it; if you end the tokens there,
+say so beside the button.
+
+Without that package, listen for the save of the password on your model in `src/app.rs`:
 
 ```rust,no_run
 # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
