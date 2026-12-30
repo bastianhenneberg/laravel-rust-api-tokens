@@ -12,14 +12,14 @@ use crate::{ApiToken, HasApiTokens, USER};
 /// The holder of `kind` with key `id`, when there is one.
 async fn holder(kind: String, id: i64) -> laravel::Result<Acting> {
     let holders = *laravel::resolve::<Holders>().await?;
-    let Some(kind) = (holders.kind_exists)(kind.clone(), id).await? else {
+    let Some(standing) = (holders.standing)(kind.clone(), id).await? else {
         return Err(laravel::abort_with(
             404,
             format!("There is no holder of kind `{kind}` with the id {id}."),
         ));
     };
 
-    Ok(Acting::by_operator(kind, id))
+    Ok(Acting::by_operator(standing, id))
 }
 
 /// Issue a token and show it once.

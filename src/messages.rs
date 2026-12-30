@@ -12,6 +12,10 @@ pub const SEVERAL_TOKENS: &str = "Send one Authorization header.";
 pub const MISSING_ABILITY: &str = "The token may not do this.";
 /// The error under `name` when the holder already has as many working tokens as allowed.
 pub const TOO_MANY_TOKENS: &str = "There are as many tokens as allowed. Revoke one first.";
+/// The error under `name` when the holder changed while the token was being issued: its credentials changed, such as
+/// at a new password, it may no longer use tokens, or it is gone. No token was issued.
+pub const HOLDER_CHANGED: &str =
+    "Your account changed meanwhile, so no token was issued. Sign in again and try once more.";
 /// The error under `abilities` for one the application doesn't declare.
 pub const UNKNOWN_ABILITY: &str = "This ability doesn't exist.";
 /// The error under `abilities` for one the holder may not give a token.

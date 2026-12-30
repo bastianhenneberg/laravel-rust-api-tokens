@@ -10,5 +10,6 @@
         "other": "Zu viele Versuche, ein Token auszustellen. Bitte versuche es in :seconds Sekunden erneut."
     },
     "Unauthenticated.": "Nicht angemeldet.",
-    "You may not give a token this ability.": "Du darfst einem Token diese Fähigkeit nicht geben."
+    "You may not give a token this ability.": "Du darfst einem Token diese Fähigkeit nicht geben.",
+    "Your account changed meanwhile, so no token was issued. Sign in again and try once more.": "Dein Konto hat sich inzwischen geändert, deshalb wurde kein Token ausgestellt. Melde dich neu an und versuche es noch einmal."
 }

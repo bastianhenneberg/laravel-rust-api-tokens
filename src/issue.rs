@@ -12,7 +12,7 @@ use laravel_rust_support::{PlainSecret, random_token};
 use crate::ability::EVERY_ABILITY;
 use crate::events::TokenIssued;
 use crate::holder::stored_holder_id;
-use crate::messages::{ABILITY_NOT_GRANTABLE, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS, UNKNOWN_ABILITY};
+use crate::messages::{ABILITY_NOT_GRANTABLE, HOLDER_CHANGED, LIFETIME_OUT_OF_RANGE, TOO_MANY_TOKENS, UNKNOWN_ABILITY};
 use crate::plain::{self, SECRET_LENGTH};
 use crate::settings::Settings;
 use crate::token::SecretHash;
@@ -135,7 +135,9 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
         let expires_at = laravel::now().checked_add(lifetime)?.timestamp();
         let resource = self.resource;
         // Two MySQL transactions may deadlock on the gap they both lock; another attempt counts again.
+        let holder = self.holder;
         let (token, secret) = db::transaction_with_attempts(3, async |_| {
+            ensure_unchanged(holder).await?;
             if resource.is_none()
                 && working_tokens_locked(holder_type, holder_id).await? >= settings.max_tokens_per_holder
             {
@@ -166,6 +168,28 @@ impl<'a, H: HasApiTokens> PendingToken<'a, H> {
             plain_text_token,
         })
     }
+}
+
+/// Holds `holder`'s row, the first lock of the transaction that issues the token, and refuses the token when the
+/// holder changed since it was read: it is gone, it may no longer use tokens, or its credentials changed later than
+/// it says. A new password committed meanwhile would otherwise not stop a token whose `created_at` comes after it.
+///
+/// Later, not other: a holder in memory may keep the moment more precisely than the database, which keeps
+/// microseconds.
+async fn ensure_unchanged<H: HasApiTokens>(holder: &H) -> laravel::Result<()> {
+    let Some(held) = Holder::of(holder)?.hold::<H>().await? else {
+        invalid!(name => lang::get!(HOLDER_CHANGED));
+    };
+    let switched_off = holder.may_use_tokens().await? && !held.may_use_tokens().await?;
+    let changed = match (held.tokens_valid_since().await?, holder.tokens_valid_since().await?) {
+        (Some(now), Some(read)) => now > read,
+        (now, _) => now.is_some(),
+    };
+    if switched_off || changed {
+        invalid!(name => lang::get!(HOLDER_CHANGED));
+    }
+
+    Ok(())
 }
 
 /// The token's name without the blanks around it, checked by the framework's rules.

@@ -69,9 +69,14 @@ async fn a_token_is_counted_and_stored_in_one_transaction_after_the_holders_lock
     let insert_returning = format!(
         "{insert_unquoted} returning `id`, `holder_type`, `holder_id`, `name`, `secret_hash`, `issued_without_checksum`, `abilities`, `expires_at`, `resource`, `last_used_at`, `created_at`, `updated_at`"
     );
+    // The holder's own row first, as the application's `hold_token_holder` locks it: a new password writes it too.
+    let holder = r#"select "users"."id", "users"."name", "users"."password", "users"."remember_token", "users"."is_active", "users"."is_admin", "users"."credentials_changed_at" from "users" where "users"."id" = $1 limit 1 for update"#;
+    let holder_unquoted = "select `users`.`id`, `users`.`name`, `users`.`password`, `users`.`remember_token`, `users`.`is_active`, `users`.`is_admin`, `users`.`credentials_changed_at` from `users` where `users`.`id` = ? limit 1";
+    let holder_locked = format!("{holder_unquoted} for update");
     let expected = match db::default_connection()?.driver() {
         Driver::Postgres => vec![
             "begin",
+            holder,
             "select pg_advisory_xact_lock(hashtextextended($1, 0))",
             count,
             insert,
@@ -80,14 +85,17 @@ async fn a_token_is_counted_and_stored_in_one_transaction_after_the_holders_lock
         // MySQL returns no rows from an insert, so the token is read back.
         Driver::MySql => vec![
             "begin",
+            &holder_locked,
             count_locked,
             insert_unquoted,
             "select `api_tokens`.`id`, `api_tokens`.`holder_type`, `api_tokens`.`holder_id`, `api_tokens`.`name`, `api_tokens`.`secret_hash`, `api_tokens`.`issued_without_checksum`, `api_tokens`.`abilities`, `api_tokens`.`expires_at`, `api_tokens`.`resource`, `api_tokens`.`last_used_at`, `api_tokens`.`created_at`, `api_tokens`.`updated_at` from `api_tokens` where `api_tokens`.`id` = ? limit 1",
             "commit",
         ],
-        Driver::MariaDb => vec!["begin", count_locked, &insert_returning, "commit"],
+        Driver::MariaDb => vec!["begin", &holder_locked, count_locked, &insert_returning, "commit"],
+        // SQLite has no row locks: one writer at a time holds the whole database.
         Driver::Sqlite => vec![
             "begin",
+            holder_unquoted,
             "select count(*) as `aggregate` from `api_tokens` where `api_tokens`.`holder_type` = ? and `api_tokens`.`holder_id` = ? and `api_tokens`.`resource` is null and `api_tokens`.`expires_at` > ?",
             &insert_returning,
             "commit",

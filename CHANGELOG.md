@@ -4,6 +4,45 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.11.1 – 2026-12-31
+
+A token asked for at the moment its holder's password changes, or the holder is switched off, no longer outlives the
+change.
+
+### Upgrading
+
+Implement `hold_token_holder` on every holder whose credentials can change, with its row locked; it is otherwise the
+same lookup as `find_token_holder`:
+
+```rust
+async fn hold_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
+    if kind != laravel_rust_api_tokens::USER {
+        return Ok(None);
+    }
+    User::query().filter(User::id.eq(id)).lock_for_update().first().await
+}
+```
+
+Without it the package locks nothing, and a change committed while the token is stored is still missed. Where your
+application issues a token in a transaction of its own that already holds the account, the account's row must be the
+first lock there too.
+
+### Security
+
+- Issuing a token read its holder when the request began and stored the token a moment later, after a new password
+  committed in between: its `created_at` came after `tokens_valid_since`, so the token worked, and the listener that
+  revokes tokens on a new password had already run. The same held for a holder switched off in between, whose token
+  came back to life when the holder was switched on again. Issuing now holds the holder first in its transaction, with
+  the new `HasApiTokens::hold_token_holder`, and refuses the token under `name` with the new `HOLDER_CHANGED` when
+  the holder changed since the request read it: it is gone, may no longer use tokens, or `tokens_valid_since` is
+  later. With the row locked, a new password that comes during issuing waits for it and then ends the token as well.
+
+### Added
+
+- `HasApiTokens::hold_token_holder`, by default `find_token_holder`, and `Holder::hold`, its counterpart of
+  `Holder::find`, for packages that issue tokens for a holder they know by kind and key.
+- `HOLDER_CHANGED`, in English and German.
+
 ## 0.11.0 – 2026-12-27
 
 The package runs on `laravel-rust` 0.7, and the framework's own checks of a token's scopes hold for these tokens.

@@ -58,6 +58,30 @@ pub struct User {
 /// Whether the lookup of the user named `Slow` has begun.
 pub static SLOW_LOOKUP_BEGUN: AtomicBool = AtomicBool::new(false);
 
+/// Issuing the next token stops once, after it asked what its holder may give, until [`GO_ON`].
+pub static STOP_AFTER_READING: AtomicBool = AtomicBool::new(false);
+/// Issuing the next token stops once, after it held its holder, until [`GO_ON`].
+pub static STOP_AFTER_HOLDING: AtomicBool = AtomicBool::new(false);
+/// Whether issuing stopped at one of the two.
+pub static STOPPED: AtomicBool = AtomicBool::new(false);
+/// Lets issuing go on where it stopped.
+pub static GO_ON: AtomicBool = AtomicBool::new(false);
+
+/// Stops here when `stop` asks for it, at most ten seconds, so a test that forgets to say [`GO_ON`] fails instead of
+/// hanging.
+async fn stop_if_asked(stop: &AtomicBool) {
+    if !stop.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    STOPPED.store(true, Ordering::SeqCst);
+    for _ in 0..1000 {
+        if GO_ON.load(Ordering::SeqCst) {
+            return;
+        }
+        laravel::task::sleep(10.milliseconds()).await;
+    }
+}
+
 impl HasApiTokens for User {
     type Key = i64;
 
@@ -72,6 +96,17 @@ impl HasApiTokens for User {
             SLOW_LOOKUP_BEGUN.store(true, Ordering::SeqCst);
             std::future::pending::<()>().await;
         }
+
+        Ok(user)
+    }
+
+    // What the README tells an application to do: the row locked, so a new password waits for a token being issued.
+    async fn hold_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
+        if kind != USER {
+            return Ok(None);
+        }
+        let user = User::query().filter(User::id.eq(id)).lock_for_update().first().await?;
+        stop_if_asked(&STOP_AFTER_HOLDING).await;
 
         Ok(user)
     }
@@ -94,12 +129,13 @@ impl HasApiTokens for User {
 
     // Answers together, as from permissions loaded once, and carelessly: with everything Ada may give, not only what
     // was asked. Every test runs through it, so none passes if the package took more than was asked.
-    fn grantable(&self, _abilities: Vec<Ability>) -> impl Future<Output = laravel::Result<Vec<Ability>>> + Send {
+    async fn grantable(&self, _abilities: Vec<Ability>) -> laravel::Result<Vec<Ability>> {
+        stop_if_asked(&STOP_AFTER_READING).await;
         let mut everything = vec![WRITE_POSTS, READ_POSTS, DELETE_POSTS];
         if self.is_admin {
             everything.push(ADMINISTER);
         }
-        std::future::ready(Ok(everything))
+        Ok(everything)
     }
 }
 

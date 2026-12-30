@@ -134,6 +134,46 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// The holder stored as `kind` under `id`, if there still is one. `None` for a kind that isn't this type's.
     fn find_token_holder(kind: &str, id: Self::Key) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
 
+    /// The holder stored as `kind` under `id`, as [`find_token_holder`](Self::find_token_holder) finds it, with its row
+    /// locked until the transaction ends. Issuing a token holds its holder first, before it locks or writes anything
+    /// else, and refuses the token when the holder changed since the request read it: it is gone,
+    /// [`may_use_tokens`](Self::may_use_tokens) no longer holds, or [`tokens_valid_since`](Self::tokens_valid_since)
+    /// is later. A new password, which writes the same row, then waits for a token being issued or the token waits for
+    /// it: no token issued at that moment outlives the change.
+    ///
+    /// By default it is [`find_token_holder`](Self::find_token_holder), which locks nothing, so the check sees a change
+    /// only once it is committed. Lock the row wherever credentials can change:
+    ///
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+    /// # use laravel_rust_api_tokens::{Ability, HasApiTokens};
+    /// # impl HasApiTokens for User {
+    /// #     type Key = u64;
+    /// #     async fn find_token_holder(_kind: &str, _id: u64) -> laravel::Result<Option<Self>> {
+    /// #         Ok(None)
+    /// #     }
+    /// async fn hold_token_holder(kind: &str, id: u64) -> laravel::Result<Option<Self>> {
+    ///     if kind != laravel_rust_api_tokens::USER {
+    ///         return Ok(None);
+    ///     }
+    ///     User::query().filter(User::id.eq(id)).lock_for_update().first().await
+    /// }
+    /// #     fn token_holder_id(&self) -> u64 {
+    /// #         self.id
+    /// #     }
+    /// #     async fn may_use_tokens(&self) -> laravel::Result<bool> {
+    /// #         Ok(true)
+    /// #     }
+    /// #     async fn may_grant(&self, _ability: &Ability) -> laravel::Result<bool> {
+    /// #         Ok(true)
+    /// #     }
+    /// # }
+    /// # fn main() {}
+    /// ```
+    fn hold_token_holder(kind: &str, id: Self::Key) -> impl Future<Output = laravel::Result<Option<Self>>> + Send {
+        Self::find_token_holder(kind, id)
+    }
+
     /// What kind of holder this is, stored with its tokens: [`USER`] unless the application has more than one kind,
     /// such as an enum of users and service accounts that answers per holder. At most 32 characters, the length of
     /// the column. It is the only place the kind is decided.
@@ -354,6 +394,24 @@ impl Holder {
         };
 
         Ok(H::find_token_holder(&self.kind, key)
+            .await?
+            .filter(|holder| holder.holder_kind() == self.kind && holder.token_holder_id() == key))
+    }
+
+    /// [`find`](Self::find), with the holder's row locked until the transaction ends, as
+    /// [`hold_token_holder`](HasApiTokens::hold_token_holder) locks it. A package that issues tokens for a holder it
+    /// knows only by kind and key, such as an authorization server, holds it first in its transaction, before it locks
+    /// anything else.
+    ///
+    /// # Errors
+    ///
+    /// When the application's [`hold_token_holder`](HasApiTokens::hold_token_holder) fails.
+    pub async fn hold<H: HasApiTokens>(&self) -> laravel::Result<Option<H>> {
+        let Ok(key) = H::Key::try_from(self.id) else {
+            return Ok(None);
+        };
+
+        Ok(H::hold_token_holder(&self.kind, key)
             .await?
             .filter(|holder| holder.holder_kind() == self.kind && holder.token_holder_id() == key))
     }

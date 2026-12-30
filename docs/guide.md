@@ -146,6 +146,40 @@ for its age, so set it:
 Keep that moment at least as precisely as the package keeps a token's `created_at`: cut to whole seconds, it falls
 before the change, and a token issued earlier in the same second still works.
 
+A token asked for at the very moment the password changes would come after that moment, and work: issuing reads the
+holder when the request begins, and stores the token a moment later. So issuing holds the holder first in its
+transaction, with `hold_token_holder`, and refuses the token with `HOLDER_CHANGED` under `name` when the holder
+changed since the request read it: it is gone, `may_use_tokens` no longer holds, or `tokens_valid_since` is later.
+By default `hold_token_holder` is `find_token_holder`, which locks nothing, so the check sees only a change committed
+before it. Lock the row, so that a new password, which writes the same row, waits for a token being issued, and the
+listener below then ends that token too:
+
+```rust,no_run
+# include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+# use laravel_rust_api_tokens::USER;
+# impl laravel_rust_api_tokens::HasApiTokens for User {
+#     type Key = u64;
+#     async fn find_token_holder(kind: &str, id: u64) -> laravel::Result<Option<Self>> {
+#         if kind != USER { return Ok(None); }
+#         User::query().find(id).await
+#     }
+    async fn hold_token_holder(kind: &str, id: u64) -> laravel::Result<Option<Self>> {
+        if kind != USER {
+            return Ok(None);
+        }
+        User::query().filter(User::id.eq(id)).lock_for_update().first().await
+    }
+#     fn token_holder_id(&self) -> u64 { self.id }
+#     async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(self.is_active) }
+#     async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) }
+# }
+# fn main() {}
+```
+
+It is the first lock of the transaction that issues a token, before any other: changing the password, or switching the
+account off, takes the same row first too, so neither waits for a lock the other holds. A change of your own that
+issues a token, such as one that holds the account itself and then calls `create_token`, holds it first as well.
+
 Another kind of holder, such as a service account, returns a `holder_kind` of its own; its routes take its tokens
 through `ApiTokenGuard<ServiceAccount>`.
 
