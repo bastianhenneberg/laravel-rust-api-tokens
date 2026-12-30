@@ -195,7 +195,9 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// whether a listener that revokes tokens missed it or not. A token issued at that very moment still works.
     ///
     /// `None` by default, which refuses no token for its age. Set it for any holder whose credentials can change, from
-    /// a column the application writes when they do, and keep it cheap:
+    /// a column the application writes when they do, and keep it cheap. Whoever writes it reads the clock only once it
+    /// holds the holder's row: a moment read before waiting for a token being issued comes before that token, which
+    /// then works on.
     ///
     /// ```no_run
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
@@ -287,8 +289,10 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// were.
     ///
     /// Call it in the transaction that deletes the holder, so the holder and all that was kept for it are gone
-    /// together, or none of it is. Let that transaction try again: on MySQL and MariaDB a token request of the holder's
-    /// OAuth client at the same moment can deadlock with it, as the two find the same token by different indexes.
+    /// together, or none of it is. Hold the holder first, as issuing a token does: a token being issued then goes with
+    /// it, and neither waits for a lock the other holds. Let that transaction try again: on MySQL and MariaDB a token
+    /// request of the holder's OAuth client at the same moment can deadlock with it, as the two find the same token by
+    /// different indexes.
     ///
     /// ```no_run
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
@@ -297,6 +301,7 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// # use laravel_rust_api_tokens::HasApiTokens;
     /// # async fn delete(user: User) -> laravel::Result<()> {
     /// db::transaction_with_attempts(3, async |_| {
+    ///     User::query().filter(User::id.eq(user.id)).lock_for_update().first().await?;
     ///     user.forget_token_holder().await?;
     ///     user.clone().delete().await
     /// })

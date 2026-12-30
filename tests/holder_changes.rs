@@ -128,11 +128,13 @@ async fn issue(holder: &User) -> laravel::Result<NewAccessToken> {
     holder.create_token("Laptop").abilities([READ_POSTS]).await
 }
 
-/// A new password as an application sets it: the account's row written first, its mark with it, and the tokens
-/// revoked by the README's listener.
+/// A new password as an application sets it: the account's row held first, then written with its mark, from the moment
+/// it is held, and the tokens revoked by the README's listener.
 async fn new_password(id: i64) -> laravel::Result<()> {
     db::transaction(async |_| {
-        let mut held = fresh(id).await?;
+        let Some(mut held) = User::query().filter(User::id.eq(id)).lock_for_update().first().await? else {
+            return Err(laravel::Error::msg("the holder is gone"));
+        };
         update!(held {
             password: "another secret",
             credentials_changed_at: Some(laravel::now().timestamp()),

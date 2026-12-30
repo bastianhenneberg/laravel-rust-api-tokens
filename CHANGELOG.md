@@ -27,6 +27,11 @@ Without it the package locks nothing, and a change committed while the token is 
 application issues a token in a transaction of its own that already holds the account, the account's row must be the
 first lock there too.
 
+Look at whatever writes the moment `tokens_valid_since` returns: it must read the clock only once it holds the
+account's row, after the statement that writes the password or a `lock_for_update`. A moment read before waiting for a
+token being issued comes before that token, which then outlives the change. Where a holder is deleted, hold its row
+before `forget_token_holder()`.
+
 ### Security
 
 - Issuing a token read its holder when the request began and stored the token a moment later, after a new password

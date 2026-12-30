@@ -146,6 +146,28 @@ for its age, so set it:
 Keep that moment at least as precisely as the package keeps a token's `created_at`: cut to whole seconds, it falls
 before the change, and a token issued earlier in the same second still works.
 
+Read the clock only once you hold the holder's row: after the statement that writes the new password, or after a
+`lock_for_update` of the row, or of every row where all accounts change at once. A change that reads it first and then
+waits for a token being issued writes a moment before that token's `created_at`, and the token outlives the change:
+
+```rust,no_run
+# include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+# include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+# use laravel::db;
+# use laravel::model::update;
+# async fn credentials_changed(id: u64) -> laravel::Result<()> {
+db::transaction(async |_| {
+    let held = User::query().filter(User::id.eq(id)).lock_for_update().first().await?;
+    if let Some(mut user) = held {
+        update!(user { credentials_changed_at: Some(laravel::now().timestamp()) }).await?;
+    }
+    Ok(())
+})
+.await
+# }
+# fn main() {}
+```
+
 A token asked for at the very moment the password changes would come after that moment, and work: issuing reads the
 holder when the request begins, and stores the token a moment later. So issuing holds the holder first in its
 transaction, with `hold_token_holder`, and refuses the token with `HOLDER_CHANGED` under `name` when the holder
@@ -289,12 +311,13 @@ use laravel_rust_api_tokens::HasApiTokens;
 
 It hears every save through the model, `Auth::update_password` included, but not a password written by a query. Revoking
 dispatches `TokensRevoked`, so `laravel-rust-oauth` ends the agents connected with those tokens too. Tokens keep their
-holder's kind and key, not a foreign key, so where a holder is deleted, call `user.forget_token_holder()` in the same
-transaction: it revokes the tokens and dispatches `TokenHolderDeleted`, so packages built on them, such as OAuth, remove
-what they keep for the holder. The package deletes tokens 24 hours after they expired, every day at 03:17 UTC with
-`api-tokens:prune-expired`, which it schedules itself on one runner; set `.keep_expired_for(3.days())` and
-`.prune_daily_at("02:30")` on the provider for others. `api-tokens:list` and `api-tokens:revoke-all` know only holders
-that exist; revoke a deleted holder's token sooner with `api-tokens:revoke <id>`.
+holder's kind and key, not a foreign key, so where a holder is deleted, hold its row and call
+`user.forget_token_holder()` in the same transaction: it revokes the tokens and dispatches `TokenHolderDeleted`, so
+packages built on them, such as OAuth, remove what they keep for the holder. The package deletes tokens 24 hours after
+they expired, every day at 03:17 UTC with `api-tokens:prune-expired`, which it schedules itself on one runner; set
+`.keep_expired_for(3.days())` and `.prune_daily_at("02:30")` on the provider for others. `api-tokens:list` and
+`api-tokens:revoke-all` know only holders that exist; revoke a deleted holder's token sooner with
+`api-tokens:revoke <id>`.
 
 For many holders at once there are two functions, each with one query however many holders and kinds. Each holder's kind
 comes from its `holder_kind()`, never from a string, so the tokens of another kind with the same key stay untouched:
