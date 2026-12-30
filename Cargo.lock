@@ -1845,7 +1845,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-api-tokens"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "anyhow",
  "crc32fast",
