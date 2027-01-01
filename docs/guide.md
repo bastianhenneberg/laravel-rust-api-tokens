@@ -111,7 +111,10 @@ deactivated account's tokens stop at once; and `may_grant`, whether the user may
 they hold the permission it stands for. It is asked when a token is issued and again on every request the token makes,
 once for each of its abilities: a token keeps only the abilities its holder may still give, so taking a permission away
 takes it from the user's tokens at once. Keep it cheap, such as a lookup the request has already made; don't cache it
-across requests, or a right taken away lives on until the cache forgets it. When the answers come from one place, such
+across requests, or a right taken away lives on until the cache forgets it. Both only let the tokens rest: once the
+account is active again, or has the permission again, its tokens work as before, also one that leaked. Where switching
+an account off should end them, call `revoke_tokens` in the same transaction, or set the moment `tokens_valid_since`
+returns, below. When the answers come from one place, such
 as the user's permissions, answer them together in `grantable`, which gets the abilities in question at once and
 otherwise asks `may_grant` for each. A token always acts as its holder, with the holder's own rights.
 

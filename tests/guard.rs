@@ -282,6 +282,26 @@ async fn a_token_whose_holder_is_gone_or_barred_is_rejected(app: Application) ->
 }
 
 #[laravel::test(app = common::create)]
+async fn a_token_rests_while_its_holder_is_barred_and_is_gone_only_once_revoked(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut bob = User::named("Bob").await?;
+    let token = token_for(&bob, &[]).await?;
+
+    update!(bob { is_active: false }).await?;
+    assert_invalid_token(&invalid(&app, &token).await);
+    update!(bob { is_active: true }).await?;
+    app.get("/api/me").token(&token).await.assert_ok();
+
+    update!(bob { is_active: false }).await?;
+    bob.revoke_tokens().await?;
+    update!(bob { is_active: true }).await?;
+    assert_invalid_token(&invalid(&app, &token).await);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_token_issued_before_its_holders_credentials_changed_is_rejected(app: Application) -> laravel::Result<()> {
     let mut ada = User::named("Ada").await?;
     let before = token_for(&ada, &[]).await?;

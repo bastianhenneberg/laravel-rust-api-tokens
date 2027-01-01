@@ -187,6 +187,10 @@ pub trait HasApiTokens: Send + Sync + Sized + 'static {
     /// Whether the holder's tokens work right now, such as while the account is active. Asked on every request, so
     /// they stop working the moment it no longer holds. The application always answers it: there is no default, so
     /// a deactivated account's tokens can't go on working because nobody thought of it.
+    ///
+    /// The tokens only rest meanwhile: once it holds again, those not expired work as before. Where an account switched
+    /// on again must not get them back, [revoke them](Self::revoke_tokens) in the transaction that switches it off, or
+    /// have [`tokens_valid_since`](Self::tokens_valid_since) return the moment it was.
     fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send;
 
     /// The moment before which the holder's tokens no longer work, such as when its password last changed: a token
