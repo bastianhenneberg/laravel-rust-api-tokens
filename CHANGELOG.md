@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.11.2 – 2027-01-02
+
+A token's long name no longer covers the new token, and the docs say what switching an account off does to its tokens.
+
+### Upgrading
+
+With `ui`, run `laravel api-tokens:ui`, as after every update. No table changes.
+
+Look at what your application does when it switches an account off. `may_use_tokens` only lets the tokens rest: once the
+account is switched on again, those not expired work as before. Where they should be gone, call `revoke_tokens` in the
+transaction that switches the account off, or set the moment `tokens_valid_since` returns.
+
+### Fixed
+
+- The docs of `may_use_tokens` and the guide say so. They read as if the tokens were gone for good.
+- A long title, or a token's long name without a space, breaks instead of running off a phone. The name cut off the new
+  token, which is shown only once, covered it on a wide screen, and ran out of the question before revoking.
+- The changelog dates 0.11.1 to the day it was released.
+
 ## 0.11.1 – 2026-12-30
 
 A token asked for at the moment its holder's password changes, or the holder is switched off, no longer outlives the
