@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## 0.11.1 – 2026-12-31
+## 0.11.1 – 2026-12-30
 
 A token asked for at the moment its holder's password changes, or the holder is switched off, no longer outlives the
 change.
